@@ -1,7 +1,7 @@
 <template>
   <div>
     <TeamRenderer
-      v-if="team.length > 0"
+      v-if="team.length > 0 && evaluationReport"
       :evaluation-report="evaluationReport"
       :league="league"
       :loading="false"
@@ -24,40 +24,32 @@
 </template>
 
 <script setup lang="ts">
-import type { GenerationNum, Species } from "@pkmn/dex";
+import type { Species } from "@pkmn/dex";
 import { Sets } from "@pkmn/sets";
 import type { Ref } from "vue";
 import type { EvaluationReport } from "@/util/algorithm";
-import { evaluateTeam } from "@/util/algorithm";
-import type { League } from "@/types/league";
-import { CHAMPIONS, type DexSource, dexLabel, getDex } from "@/util/dex";
+import { calculateData, calibrate, evaluateTeam } from "@/util/algorithm";
+import { getDex } from "@/util/dex";
+import { genModes } from "@/util/genModes";
+import { rawCSVToMonsList, stringsToSpecies } from "@/util/parsingLogic";
 
-const currentGen = 9;
-
-const sources: DexSource[] = [];
-for (let i = 1; i <= currentGen; i++) {
-  sources.push({ generation: i as GenerationNum });
-}
-sources.push(CHAMPIONS);
-
-const options = sources.map((source, index) => ({
+const options = genModes.map((mode, index) => ({
   value: index,
-  text: dexLabel(source),
+  text: mode.displayName,
 }));
 
-const format = ref(currentGen - 1);
-const source = computed(() => sources[format.value]);
+const format = ref(genModes.findIndex((mode) => mode.displayName === "Gen 9"));
+const league = computed(() => genModes[format.value]);
 
 const team: Ref<Species[][]> = ref([]);
-const evaluationReport: Ref<EvaluationReport> = ref({ value: 0 });
+const evaluationReport: Ref<EvaluationReport | undefined> = ref();
 
 const teamDefinition = ref("");
 
-const league = computed(() => ({ ...source.value }) as League);
-
 async function evaluate() {
+  const mode = league.value;
   const sets = teamDefinition.value.split("\n\n");
-  const dex = getDex(source.value);
+  const dex = getDex(mode);
   team.value = [];
   for (let i = 0; i < sets.length; i++) {
     if (i % 3 == 0) {
@@ -70,7 +62,18 @@ async function evaluate() {
       }
     }
   }
-  evaluationReport.value = await evaluateTeam(team.value, source.value);
+  const size = team.value.flat().length;
+  const state = await calculateData(mode);
+  // Compare against random teams of the same size from this mode's pool.
+  const pool = stringsToSpecies(mode, rawCSVToMonsList(mode.csvFunc!())).flat();
+  const calibration = await calibrate(state, [pool], [size], mode.doubles);
+  evaluationReport.value = await evaluateTeam(
+    team.value,
+    state,
+    mode.doubles,
+    undefined,
+    calibration,
+  );
 }
 </script>
 
