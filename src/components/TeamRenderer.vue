@@ -22,80 +22,56 @@
           </b-row>
         </div>
       </b-col>
-      <b-col class="smallBottom" align-self="center" col>
+      <b-col v-if="report" class="smallBottom" align-self="center" col>
         <b-list-group>
-          <b-list-group-item
-            >Value: {{ props.evaluationReport.value }}</b-list-group-item
-          >
-          <b-list-group-item
-            >Rocker: {{ props.evaluationReport.rocker }}</b-list-group-item
-          >
-          <b-list-group-item
-            >Hazard Removals:
-            {{ props.evaluationReport.hazardRemovals }}</b-list-group-item
-          >
-          <b-list-group-item
-            >Other Hazards:
-            {{ props.evaluationReport.otherHazards }}</b-list-group-item
-          >
-          <b-list-group-item
-            >Stat Value:
-            {{ props.evaluationReport.statValue }}</b-list-group-item
-          >
-          <b-list-group-item
-            >Type Matchup Value:
-            {{ props.evaluationReport.typeMatchupValue }}</b-list-group-item
-          >
           <b-list-group-item>
-            <b-button class="m-1" @click="collapse3Visible = !collapse3Visible"
+            <span class="score">Score {{ fixed(report.value) }}</span> / 100
+          </b-list-group-item>
+
+          <b-list-group-item
+            v-for="part of parts"
+            :key="part.key"
+            button
+            @click="open[part.key] = !open[part.key]"
+          >
+            <div class="d-flex justify-content-between">
+              <span>{{ part.label }} ({{ part.weight }}%)</span>
+              <span>{{ fixed(part.value * 100) }}</span>
+            </div>
+            <b-collapse v-model="open[part.key]">
+              <ul class="details">
+                <li v-for="(line, index) of part.details" :key="index">
+                  {{ line }}
+                </li>
+              </ul>
+            </b-collapse>
+          </b-list-group-item>
+
+          <b-list-group-item v-if="report.weatherPenalty > 0" variant="warning">
+            Weather without abuser:
+            {{ report.unsupportedWeather.join(", ") }} (−{{
+              report.weatherPenalty
+            }})
+          </b-list-group-item>
+
+          <b-list-group-item>
+            <b-button class="m-1" @click="matchupsVisible = !matchupsVisible"
               >Type Matchups</b-button
             >
-            <b-collapse id="collapse-3" v-model="collapse3Visible">
+            <b-collapse v-model="matchupsVisible">
               <b-card>
                 <b-list-group>
                   <b-list-group-item
-                    v-for="(typeMatchup, id) in props.evaluationReport
-                      .typeMatchups"
-                    :key="id"
+                    v-for="typeScore of report.typeMatchups"
+                    :key="typeScore.name"
                   >
-                    {{ typeMatchup.name }} || {{ typeMatchup.value }}
+                    {{ typeScore.name }}: net {{ signed(typeScore.net) }} →
+                    {{ fixed(typeScore.value * 100) }}%
                   </b-list-group-item>
                 </b-list-group>
               </b-card>
-            </b-collapse></b-list-group-item
-          >
-          <b-list-group-item
-            >Own Type Value:
-            {{ props.evaluationReport.ownTypesCovered }}</b-list-group-item
-          >
-          <b-list-group-item
-            >Momentum User:
-            {{ props.evaluationReport.momentumUser }}</b-list-group-item
-          >
-          <b-list-group-item v-if="props.league.doubles"
-            >Fake Out User:
-            {{ props.evaluationReport.fakeOutUser }}</b-list-group-item
-          >
-          <b-list-group-item v-if="props.league.doubles"
-            >Tailwind User:
-            {{ props.evaluationReport.tailwindUser }}</b-list-group-item
-          >
-          <b-list-group-item v-if="props.league.doubles"
-            >Redirect User:
-            {{ props.evaluationReport.redirectUser }}</b-list-group-item
-          >
-          <b-list-group-item v-if="props.league.doubles"
-            >Intimidate User:
-            {{ props.evaluationReport.intimidateUser }}</b-list-group-item
-          >
-          <b-list-group-item v-if="props.league.doubles"
-            >Speed Control User:
-            {{ props.evaluationReport.speedControlUser }}</b-list-group-item
-          >
-          <b-list-group-item v-if="props.league.doubles"
-            >Trick Room User:
-            {{ props.evaluationReport.trickRoomUser }}</b-list-group-item
-          >
+            </b-collapse>
+          </b-list-group-item>
         </b-list-group>
       </b-col>
     </b-row>
@@ -107,17 +83,86 @@ import type { Species } from "@pkmn/dex";
 import type { EvaluationReport } from "@/util/algorithm";
 import type { League } from "@/types/league";
 const props = defineProps<{
-  evaluationReport: EvaluationReport;
+  evaluationReport?: EvaluationReport;
   league: League;
   team: Species[][];
   loading: boolean;
 }>();
 
-const collapse3Visible = ref(false);
+const report = computed(() => props.evaluationReport);
+
+const fixed = (value: number) => value.toFixed(1);
+const signed = (value: number) => (value > 0 ? `+${value}` : `${value}`);
+const percent = (value: number) => `${Math.round(value * 100)}%`;
+
+const open = reactive({ roles: false, typing: false, stats: false });
+const matchupsVisible = ref(false);
+
+const parts = computed(() => {
+  const r = report.value;
+  if (!r) return [];
+  const worst = [...r.typeMatchups]
+    .sort((a, b) => b.net - a.net)
+    .slice(0, 3)
+    .map((t) => `${t.name} (net ${signed(t.net)})`);
+  return [
+    {
+      key: "roles" as const,
+      label: "Roles",
+      weight: 45,
+      value: r.roles,
+      details: r.roleChecks.map(
+        (check) =>
+          `${check.count >= check.target ? "✓" : "✗"} ${check.label}: ${
+            check.count
+          } / ${check.target}`,
+      ),
+    },
+    {
+      key: "typing" as const,
+      label: "Typing",
+      weight: 35,
+      value: r.typing,
+      details: [
+        `Defensive: ${percent(r.defensive)}`,
+        `Weakest: ${worst.join(", ")}`,
+        `Own types: ${r.ownTypes} / ${r.totalTypes}`,
+      ],
+    },
+    {
+      key: "stats" as const,
+      label: "Stats",
+      weight: 20,
+      value: r.stats,
+      details: [
+        `Average stats: ${Math.round(r.statValue)}`,
+        `Offense: ${r.physical} physical / ${r.special} special (${percent(
+          r.offenseSplit,
+        )})`,
+        `Defense: ${r.physicallyBulky} physical / ${
+          r.speciallyBulky
+        } special (${percent(r.defenseSplit)})`,
+        `Speed: ${r.speedBands} / 4 tiers, ${r.fast} / ${
+          r.fastTarget
+        } fast (${percent(r.speedProfile)})`,
+      ],
+    },
+  ];
+});
 </script>
 
 <style scoped>
 .smallBottom {
   margin-bottom: 0.75rem;
+}
+.score {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+.details {
+  text-align: left;
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
 }
 </style>

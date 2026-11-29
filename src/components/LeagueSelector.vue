@@ -12,8 +12,8 @@
 <script setup lang="ts">
 import type { League } from "@/types/league";
 
-import type { Species } from "@pkmn/dex";
-import { CHAMPIONS, type DexSource, dexLabel, getDex } from "@/util/dex";
+import { dexLabel } from "@/util/dex";
+import { genModes } from "@/util/genModes";
 
 import brlS2CSV from "@/assets/leagues/BRL_S2.csv?url";
 import gpcCSV from "@/assets/leagues/GPC.csv?url";
@@ -44,44 +44,6 @@ import { useRouter } from "vue-router";
 
 const router = useRouter();
 
-function dexReceiver(source: DexSource): League {
-  // Champions has no NU tier: everything below UU is RU.
-  const rowCount = source.mod === "champions" || source.generation <= 4 ? 3 : 4;
-
-  function createCSV() {
-    const allSpecies = getDex(source)
-      .species.all()
-      .filter(
-        (species) =>
-          !species.isNonstandard &&
-          // In-battle formes (Mimikyu-Busted, ...) are no picks, Megas are.
-          (!species.battleOnly ||
-            species.forme.includes("Mega") ||
-            species.isPrimal),
-      );
-    const inTiers = (...tiers: string[]) =>
-      allSpecies.filter((species) => tiers.includes(species.tier));
-    const ou = inTiers("OU", "(OU)", "UUBL");
-    const uu = inTiers("UU", "RUBL");
-    const ru = inTiers("RU", "NUBL");
-    const nu = inTiers("NU", "PUBL");
-
-    let rows: Species[][];
-    if (source.mod === "champions") rows = [ou, uu, ru];
-    else if (source.generation > 4) rows = [ou, uu, ru, nu];
-    else rows = [ou, [...uu, ...ru], nu];
-    return rows.map((row) => row.join("\t\t")).join("\n");
-  }
-
-  return {
-    ...source,
-    displayName: dexLabel(source),
-    language: "en",
-    requirements: rowCount === 4 ? [3, 3, 3, 3] : [4, 4, 4],
-    csvFunc: createCSV,
-  };
-}
-
 const props = defineProps({
   routeName: {
     type: String,
@@ -106,16 +68,7 @@ const leagues: League[] = [
     requirements: [3, 4, 4],
     language: "de",
   },
-  dexReceiver({ generation: 1 }),
-  dexReceiver({ generation: 2 }),
-  dexReceiver({ generation: 3 }),
-  dexReceiver({ generation: 4 }),
-  dexReceiver({ generation: 5 }),
-  dexReceiver({ generation: 6 }),
-  dexReceiver({ generation: 7 }),
-  dexReceiver({ generation: 8 }),
-  dexReceiver({ generation: 9 }),
-  dexReceiver(CHAMPIONS),
+  ...genModes,
   initalLeagueObject,
   {
     displayName: "GPL S5",
@@ -182,6 +135,7 @@ const leagues: League[] = [
     displayName: "MPL (Nat Dex)",
     csvLink: mplCSV,
     generation: 8,
+    natDex: true,
     requirements: [2, 2, 3, 2, 2],
     language: "de",
   },
@@ -283,6 +237,7 @@ const leagues: League[] = [
     displayName: "VBL S3 (Nat Dex)",
     csvLink: vblS3CSV,
     generation: 9,
+    natDex: true,
     requirements: [2, 2, 3, 3, 1],
     language: "de",
   },
@@ -292,10 +247,9 @@ const leaguesOptions = computed(() =>
   leagues.map((league) => {
     const label = dexLabel(league);
     return {
-      name:
-        league.displayName === label
-          ? label
-          : `${league.displayName} (${label})`,
+      name: league.displayName.startsWith(label)
+        ? league.displayName
+        : `${league.displayName} (${label})`,
       league: league,
     };
   }),

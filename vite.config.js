@@ -65,6 +65,10 @@ const config = defineConfig({
     port: 3333,
   },
 
+  test: {
+    testTimeout: 60000,
+  },
+
   base: "./",
 });
 

@@ -1,81 +1,219 @@
-import type {
-  GenerationNum,
-  Species,
-  StatsTable,
-  Type,
-  TypeName,
-} from "@pkmn/dex";
+import type { GenerationNum, ID, Species, TypeName } from "@pkmn/dex";
 import type { Types as DataTypes } from "@pkmn/data";
 
-import { Restriction } from "@/types/league";
-import { type DexSource, getDex, getGeneration } from "@/util/dex";
+import type { Restriction } from "@/types/league";
+import { type DexSource, dexKey, getDex, getGeneration } from "@/util/dex";
 
-async function filter<T>(
-  arr: readonly T[] | T[],
-  callback: (item: T) => Promise<boolean>,
-) {
-  const fail = Symbol("test");
-  return (
-    await Promise.all(
-      arr.map(async (item) => ((await callback(item)) ? item : fail)),
-    )
-  ).filter((i) => i !== fail);
+// ---------------------------------------------------------------------------
+// Roles: which Pokémon can fill which job
+// ---------------------------------------------------------------------------
+
+const MOVE_ROLES = {
+  rocker: ["Stealth Rock"],
+  hazardRemoval: [
+    "Rapid Spin",
+    "Defog",
+    "Court Change",
+    "Mortal Spin",
+    "Tidy Up",
+  ],
+  otherHazards: [
+    "Spikes",
+    "Toxic Spikes",
+    "Sticky Web",
+    "Stone Axe",
+    "Ceaseless Edge",
+  ],
+  momentum: [
+    "U-turn",
+    "Volt Switch",
+    "Flip Turn",
+    "Baton Pass",
+    "Teleport",
+    "Parting Shot",
+    "Chilly Reception",
+    "Shed Tail",
+  ],
+  speedControl: ["Tailwind", "Icy Wind", "Electroweb"],
+  tailwind: ["Tailwind"],
+  speedDrop: ["Icy Wind", "Electroweb"],
+  fakeOut: ["Fake Out"],
+  redirection: ["Follow Me", "Rage Powder"],
+  trickRoom: ["Trick Room"],
+} satisfies Record<string, string[]>;
+
+type MoveRole = keyof typeof MOVE_ROLES;
+
+const ABILITY_ROLES = {
+  intimidate: ["Intimidate"],
+  intimidatePunisher: ["Defiant", "Competitive", "Guard Dog"],
+} satisfies Record<string, string[]>;
+
+type AbilityRole = keyof typeof ABILITY_ROLES;
+type Role = MoveRole | AbilityRole;
+
+interface RoleSpec {
+  role: Role;
+  label: string;
+  weight: number;
+  target: number;
 }
 
-function getRandomInt(max: number) {
-  return Math.floor(Math.random() * max);
+const SINGLES_ROLES: RoleSpec[] = [
+  { role: "rocker", label: "Stealth Rock", weight: 0.3, target: 1 },
+  { role: "hazardRemoval", label: "Hazard removal", weight: 0.3, target: 1 },
+  { role: "momentum", label: "Momentum", weight: 0.25, target: 2 },
+  { role: "otherHazards", label: "Other hazards", weight: 0.15, target: 1 },
+];
+
+const DOUBLES_ROLES: RoleSpec[] = [
+  { role: "speedControl", label: "Speed control", weight: 0.3, target: 2 },
+  { role: "fakeOut", label: "Fake Out", weight: 0.2, target: 1 },
+  { role: "intimidate", label: "Intimidate", weight: 0.15, target: 1 },
+  { role: "redirection", label: "Redirection", weight: 0.1, target: 1 },
+  { role: "trickRoom", label: "Trick Room", weight: 0.1, target: 1 },
+  { role: "momentum", label: "Momentum", weight: 0.1, target: 1 },
+  {
+    role: "intimidatePunisher",
+    label: "Defiant / Competitive",
+    weight: 0.05,
+    target: 1,
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Weather
+// ---------------------------------------------------------------------------
+
+interface WeatherSpec {
+  name: string;
+  setters: string[];
+  abuserAbilities: string[];
+  abuserType: TypeName;
 }
 
-function getAbilityMons(
-  list: readonly Species[] | Species[],
-  abilities: string[],
-) {
-  return list.filter(
-    (s) =>
-      abilities.includes(s.abilities[0]) ||
-      abilities.includes(s.abilities[1] as string) ||
-      abilities.includes(s.abilities.H as string) ||
-      abilities.includes(s.abilities.S as string),
-  );
+const WEATHERS: WeatherSpec[] = [
+  {
+    name: "Sun",
+    setters: ["Drought", "Orichalcum Pulse"],
+    abuserAbilities: [
+      "Chlorophyll",
+      "Solar Power",
+      "Flower Gift",
+      "Protosynthesis",
+    ],
+    abuserType: "Fire",
+  },
+  {
+    name: "Rain",
+    setters: ["Drizzle"],
+    abuserAbilities: ["Swift Swim", "Rain Dish", "Dry Skin", "Hydration"],
+    abuserType: "Water",
+  },
+  {
+    name: "Sand",
+    setters: ["Sand Stream", "Sand Spit"],
+    abuserAbilities: ["Sand Force", "Sand Rush"],
+    abuserType: "Rock",
+  },
+  {
+    name: "Snow",
+    setters: ["Snow Warning"],
+    abuserAbilities: ["Slush Rush", "Ice Body"],
+    abuserType: "Ice",
+  },
+];
+
+const WEATHER_PENALTY = 5;
+
+// ---------------------------------------------------------------------------
+// Score weights
+// ---------------------------------------------------------------------------
+
+const PART_WEIGHTS = { roles: 0.45, typing: 0.35, stats: 0.2 };
+const TYPING_WEIGHTS = { defensive: 0.7, spread: 0.3 };
+const STATS_WEIGHTS = {
+  statValue: 0.4,
+  offenseSplit: 0.2,
+  defenseSplit: 0.2,
+  speedProfile: 0.2,
+};
+
+/** A Pokémon leans to one side once that stat is 15% above the other. */
+const SPLIT_RATIO = 1.15;
+const SPEED_BANDS = [60, 85, 105];
+const FAST_SPEED = 100;
+
+// ---------------------------------------------------------------------------
+// Algorithm state (per data source and restriction, cached)
+// ---------------------------------------------------------------------------
+
+interface StatBooster {
+  abilities: string[];
+  boost: (stats: MutableStats, doubles: boolean) => void;
 }
 
-export interface AbilityBooster {
-  names: string[];
-  handler: (stats: StatsTable<number>) => void;
-  list: Species[];
-}
+type MutableStats = {
+  hp: number;
+  atk: number;
+  def: number;
+  spa: number;
+  spd: number;
+  spe: number;
+};
+
+const STAT_BOOSTERS: StatBooster[] = [
+  { abilities: ["Regenerator"], boost: (s) => (s.hp *= 1.5) },
+  { abilities: ["Huge Power", "Pure Power"], boost: (s) => (s.atk *= 2) },
+  { abilities: ["Gorilla Tactics"], boost: (s) => (s.atk *= 1.5) },
+  { abilities: ["Libero", "Protean"], boost: (s) => (s.atk *= 1.5) },
+  {
+    abilities: ["Hustle", "Strong Jaw", "Tough Claws"],
+    boost: (s) => (s.atk *= 1.3),
+  },
+  {
+    abilities: ["Sheer Force"],
+    boost: (s) => {
+      s.atk *= 1.3;
+      s.spa *= 1.3;
+    },
+  },
+  { abilities: ["Mega Launcher"], boost: (s) => (s.spa *= 1.5) },
+  // In doubles Intimidate is scored as a role instead.
+  {
+    abilities: ["Intimidate"],
+    boost: (s, doubles) => {
+      if (!doubles) s.def *= 1.5;
+    },
+  },
+  { abilities: ["Ice Scales"], boost: (s) => (s.spd *= 2) },
+];
+
+const IMMUNITY_ABILITIES: Partial<Record<TypeName, string[]>> = {
+  Ground: ["Levitate", "Earth Eater"],
+  Water: ["Dry Skin", "Water Absorb", "Storm Drain"],
+  Electric: ["Volt Absorb", "Lightning Rod", "Motor Drive"],
+  Fire: ["Flash Fire", "Well-Baked Body"],
+  Grass: ["Sap Sipper"],
+};
 
 export interface AlgorithmState {
+  key: string;
   generation: GenerationNum;
   /** Whether Eviolite exists, so that NFE Pokémon get its bulk boost. */
   eviolite: boolean;
 
   allSpecies: Species[];
-  types: Type[];
+  /** Attacking types the typing part checks (no Stellar). */
+  types: TypeName[];
   dataTypes: DataTypes;
 
-  rocker: Species[];
-  hazardRemover: Species[];
-  otherHazards: Species[];
+  /** Species ids that learn a move of each move role. */
+  learners: Record<MoveRole, Set<ID>>;
+  /** Roles at least one Pokémon of this data can fill. */
+  availableRoles: Set<Role>;
 
-  sunSetter: Species[];
-  sunUser: Species[];
-
-  rainSetter: Species[];
-  rainUser: Species[];
-
-  sandSetter: Species[];
-  sandUser: Species[];
-
-  hailSetter: Species[];
-  hailUser: Species[];
-
-  prevos: Record<string, string>;
-
-  abilityBooster: AbilityBooster[];
-
-  momentumUser: Species[];
-
+  // Used by the Order Page.
   fakeOutUser: Species[];
   tailwindUser: Species[];
   redirectUser: Species[];
@@ -84,445 +222,561 @@ export interface AlgorithmState {
   trickRoomUser: Species[];
 }
 
-export interface EvaluationReport {
-  value: number;
-
-  statValue?: number;
-  rocker?: number;
-  hazardRemovals?: number;
-  otherHazards?: number;
-  ownTypesCovered?: number;
-  typeMatchupValue?: number;
-  typeMatchups?: {
-    name: TypeName;
-    value: number;
-  }[];
-  momentumUser?: number;
-
-  fakeOutUser?: number;
-  tailwindUser?: number;
-  redirectUser?: number;
-  intimidateUser?: number;
-  speedControlUser?: number;
-  trickRoomUser?: number;
-}
-
 export function isAlgorithmState(
   value: AlgorithmState | DexSource,
 ): value is AlgorithmState {
   return "allSpecies" in value;
 }
 
-export async function calculateData(
+function hasAbility(species: Species, abilities: string[]): boolean {
+  return Object.values(species.abilities).some((a) => abilities.includes(a));
+}
+
+const stateCache = new Map<string, Promise<AlgorithmState>>();
+
+export function calculateData(
+  source: DexSource,
+  restriction?: Restriction,
+): Promise<AlgorithmState> {
+  const key = `${dexKey(source)}|${restriction ?? ""}`;
+  let state = stateCache.get(key);
+  if (!state) {
+    state = buildState(key, source, restriction);
+    stateCache.set(key, state);
+  }
+  return state;
+}
+
+async function buildState(
+  key: string,
   source: DexSource,
   restriction?: Restriction,
 ): Promise<AlgorithmState> {
   const generation = source.generation;
-  const generationDex = getDex(source);
-  const allSpecies = generationDex.species.all();
-  const generationData = getGeneration(source);
+  const dex = getDex(source);
+  const data = getGeneration(source);
+  const allSpecies = dex.species.all().filter((s) => data.species.get(s.name));
 
-  const sunAbilities = ["Drought"];
-  const rainAbilities = ["Drizzle"];
-  const sandAbilities = ["Sand Stream", "Sand Spit"];
-  const hailAbilities = ["Snow Warning"];
+  const moveIds = {} as Record<MoveRole, ID[]>;
+  for (const role of Object.keys(MOVE_ROLES) as MoveRole[]) {
+    moveIds[role] = MOVE_ROLES[role]
+      .filter((move) => move !== "Defog" || generation >= 6)
+      .filter((move) => move !== "Teleport" || generation >= 8)
+      .map((move) => dex.moves.get(move).id);
+  }
 
-  const sunUseAbilities = ["Chlorophyll", "Solar Power", "Flower Gift"];
-  const rainUseAbilities = ["Swift Swim", "Rain Dish", "Dry Skin"];
-  const sandUseAbilities = ["Sand Force", "Sand Rush"];
-  const hailUseAbilities = ["Slush Rush"];
+  const learners = {} as Record<MoveRole, Set<ID>>;
+  for (const role of Object.keys(MOVE_ROLES) as MoveRole[])
+    learners[role] = new Set();
+  for (const species of allSpecies) {
+    const moves = await data.learnsets.learnable(species.name, restriction);
+    if (!moves) continue;
+    for (const role of Object.keys(MOVE_ROLES) as MoveRole[]) {
+      if (moveIds[role].some((id) => id in moves))
+        learners[role].add(species.id);
+    }
+  }
 
-  const abilityBooster = [
-    {
-      names: ["Regenerator"],
-      handler: (stats: StatsTable<number>) => (stats.hp *= 1.5),
-      list: [] as Species[],
-    },
-    {
-      names: ["Huge Power", "Pure Power"],
-      handler: (stats: StatsTable<number>) => (stats.atk *= 2),
-      list: [] as Species[],
-    },
-    {
-      names: ["Gorilla Tactics"],
-      handler: (stats: StatsTable<number>) => (stats.atk *= 1.5),
-      list: [] as Species[],
-    },
-    {
-      names: ["Libero", "Protean"],
-      handler: (stats: StatsTable<number>) => (stats.atk *= 1.5),
-      list: [] as Species[],
-    },
-    {
-      names: ["Hustle", "Strong Jaw", "Tough Claws"],
-      handler: (stats: StatsTable<number>) => (stats.atk *= 1.3),
-      list: [] as Species[],
-    },
-    {
-      names: ["Sheer Force"],
-      handler: (stats: StatsTable<number>) => {
-        stats.atk *= 1.3;
-        stats.spa *= 1.3;
-      },
-      list: [] as Species[],
-    },
-    {
-      names: ["Mega Launcher"],
-      handler: (stats: StatsTable<number>) => {
-        stats.spa *= 1.5;
-      },
-      list: [] as Species[],
-    },
-    {
-      names: ["Intimidate"],
-      handler: (stats: StatsTable<number>) => (stats.def *= 1.5),
-      list: [] as Species[],
-    },
-    {
-      names: ["Ice Scales"],
-      handler: (stats: StatsTable<number>) => (stats.spd *= 2),
-      list: [] as Species[],
-    },
-  ] as AbilityBooster[];
+  const availableRoles = new Set<Role>();
+  for (const role of Object.keys(learners) as MoveRole[])
+    if (learners[role].size > 0) availableRoles.add(role);
+  for (const role of Object.keys(ABILITY_ROLES) as AbilityRole[])
+    if (allSpecies.some((s) => hasAbility(s, ABILITY_ROLES[role])))
+      availableRoles.add(role);
 
-  const learnsets = generationData.learnsets;
-  const rocker = await filter(
-    allSpecies,
-    async (s) => await learnsets.canLearn(s.name, "Stealth Rock", restriction),
-  );
-  const hazardRemover = await filter(
-    allSpecies,
-    async (s) =>
-      (await learnsets.canLearn(s.name, "Rapid Spin", restriction)) ||
-      (generation >= 6 &&
-        (await learnsets.canLearn(s.name, "Defog", restriction))) ||
-      (await learnsets.canLearn(s.name, "Court Change", restriction)),
-  );
-  const otherHazards = await filter(
-    allSpecies,
-    async (s) =>
-      (await learnsets.canLearn(s.name, "Spikes", restriction)) ||
-      (await learnsets.canLearn(s.name, "Sticky Web", restriction)) ||
-      (await learnsets.canLearn(s.name, "Toxic Spikes", restriction)),
-  );
-  const momentumUser = await filter(
-    allSpecies,
-    async (s) =>
-      (await learnsets.canLearn(s.name, "U-turn", restriction)) ||
-      (await learnsets.canLearn(s.name, "Volt Switch", restriction)) ||
-      (await learnsets.canLearn(s.name, "Baton Pass", restriction)) ||
-      (await learnsets.canLearn(s.name, "Flip Turn", restriction)) ||
-      (generation >= 8 &&
-        (await learnsets.canLearn(s.name, "Teleport", restriction))),
-  );
-
-  const fakeOutUser = await filter(
-    allSpecies,
-    async (s) => await learnsets.canLearn(s.name, "Fake Out", restriction),
-  );
-  const tailwindUser = await filter(
-    allSpecies,
-    async (s) => await learnsets.canLearn(s.name, "Tailwind", restriction),
-  );
-  const redirectUser = await filter(
-    allSpecies,
-    async (s) =>
-      (await learnsets.canLearn(s.name, "Follow Me", restriction)) ||
-      (await learnsets.canLearn(s.name, "Rage Powder", restriction)),
-  );
-  const intimidateUser = getAbilityMons(allSpecies, ["Intimidate"]);
-  const speedControlUser = await filter(
-    allSpecies,
-    async (s) =>
-      (await learnsets.canLearn(s.name, "Icy Wind", restriction)) ||
-      (await learnsets.canLearn(s.name, "Electro Web", restriction)),
-  );
-  const trickRoomUser = await filter(
-    allSpecies,
-    async (s) => await learnsets.canLearn(s.name, "Trick Room", restriction),
-  );
-
-  const sunSetter = getAbilityMons(allSpecies, sunAbilities);
-  const rainSetter = getAbilityMons(allSpecies, rainAbilities);
-  const sandSetter = getAbilityMons(allSpecies, sandAbilities);
-  const hailSetter = getAbilityMons(allSpecies, hailAbilities);
-
-  const sunUser = getAbilityMons(allSpecies, sunUseAbilities);
-  const rainUser = getAbilityMons(allSpecies, rainUseAbilities);
-  const sandUser = getAbilityMons(allSpecies, sandUseAbilities);
-  const hailUser = getAbilityMons(allSpecies, hailUseAbilities);
-
-  const prevos = {} as Record<string, string>;
-  allSpecies.forEach((s) => {
-    if (s.prevo) prevos[s.prevo] = s.name;
-  });
-
-  for (const booster of abilityBooster)
-    booster.list = getAbilityMons(allSpecies, booster.names);
+  const byRole = (role: MoveRole) =>
+    allSpecies.filter((s) => learners[role].has(s.id));
 
   return {
+    key,
     generation,
-    eviolite: generationData.items.get("Eviolite") !== undefined,
+    eviolite: data.items.get("Eviolite") !== undefined,
 
     allSpecies,
-    types: generationDex.types.all(),
-    dataTypes: generationData.types,
+    types: dex.types
+      .all()
+      .map((type) => type.name)
+      .filter((name) => name !== "Stellar" && name !== "???"),
+    dataTypes: data.types,
 
-    rocker: rocker as Species[],
-    hazardRemover: hazardRemover as Species[],
-    otherHazards: otherHazards as Species[],
+    learners,
+    availableRoles,
 
-    sunSetter,
-    sunUser,
+    fakeOutUser: byRole("fakeOut"),
+    tailwindUser: byRole("tailwind"),
+    redirectUser: byRole("redirection"),
+    intimidateUser: allSpecies.filter((s) => hasAbility(s, ["Intimidate"])),
+    speedControlUser: byRole("speedDrop"),
+    trickRoomUser: byRole("trickRoom"),
+  };
+}
 
-    rainSetter,
-    rainUser,
+function fillsRole(state: AlgorithmState, role: Role, mon: Species): boolean {
+  if (role in ABILITY_ROLES)
+    return hasAbility(mon, ABILITY_ROLES[role as AbilityRole]);
+  return state.learners[role as MoveRole].has(mon.id);
+}
 
-    sandSetter,
-    sandUser,
+// ---------------------------------------------------------------------------
+// Calibration: rescale each sub-score against random teams of the same pool
+// ---------------------------------------------------------------------------
 
-    hailSetter,
-    hailUser,
+const LEAVES = [
+  "roles",
+  "defensive",
+  "spread",
+  "statValue",
+  "offenseSplit",
+  "defenseSplit",
+  "speedProfile",
+] as const;
 
-    prevos,
+type Leaf = (typeof LEAVES)[number];
+type Leaves = Record<Leaf, number>;
+type Part = keyof typeof PART_WEIGHTS;
+type Distribution = { mean: number; sd: number };
 
-    abilityBooster,
+/** Leaves and parts are both rescaled, so each weight is that part's swing. */
+export interface Calibration {
+  leaves: Record<Leaf, Distribution>;
+  parts: Record<Part, Distribution>;
+}
 
-    momentumUser,
+/** Standard normal CDF (Abramowitz & Stegun 7.1.26). */
+function normalCdf(z: number): number {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const poly =
+    t *
+    (0.254829592 +
+      t *
+        (-0.284496736 +
+          t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+  const erf = 1 - poly * Math.exp(-x * x);
+  return z >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
+}
 
-    fakeOutUser,
-    tailwindUser,
-    redirectUser,
-    intimidateUser,
-    speedControlUser,
-    trickRoomUser,
-  } as AlgorithmState;
+function distribution(xs: number[]): Distribution {
+  const mean = xs.reduce((a, b) => a + b, 0) / Math.max(xs.length, 1);
+  const variance =
+    xs.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(xs.length, 1);
+  return { mean, sd: Math.max(Math.sqrt(variance), 1e-3) };
+}
+
+/**
+ * Share of random teams a value beats, scaled so that the best possible value
+ * (1 for every leaf but the open-ended stat value) reads as 1.
+ */
+const rescale = (value: number, { mean, sd }: Distribution, max = 1) =>
+  normalCdf((value - mean) / sd) / normalCdf((max - mean) / sd);
+
+const leafMax = (leaf: Leaf) => (leaf === "statValue" ? Infinity : 1);
+
+/** Combines (rescaled) leaves into the three parts. */
+function combine(leaf: (leaf: Leaf) => number): Record<Part, number> {
+  return {
+    roles: leaf("roles"),
+    typing:
+      TYPING_WEIGHTS.defensive * leaf("defensive") +
+      TYPING_WEIGHTS.spread * leaf("spread"),
+    stats:
+      STATS_WEIGHTS.statValue * leaf("statValue") +
+      STATS_WEIGHTS.offenseSplit * leaf("offenseSplit") +
+      STATS_WEIGHTS.defenseSplit * leaf("defenseSplit") +
+      STATS_WEIGHTS.speedProfile * leaf("speedProfile"),
+  };
+}
+
+const calibrationCache = new Map<string, Calibration>();
+
+/**
+ * Measures every sub-score over random teams from the pool. A sub-score then
+ * counts as the share of random teams it beats (about 5% at the 5th
+ * percentile, 95% at the 95th), so the part weights are real weights.
+ */
+export async function calibrate(
+  state: AlgorithmState,
+  pool: Species[][],
+  requirements: number[],
+  doubles = false,
+  samples = 300,
+): Promise<Calibration> {
+  const key = [
+    state.key,
+    doubles,
+    requirements.join(","),
+    pool.map((row) => row.map((s) => s.id).join(",")).join(";"),
+  ].join("|");
+  const cached = calibrationCache.get(key);
+  if (cached) return cached;
+
+  const sampled: Leaves[] = [];
+  for (let i = 0; i < samples; i++) {
+    const team = randomTeam(pool, requirements, []).flat();
+    if (team.length === 0) break;
+    sampled.push(measure(team, state, doubles).leaves);
+  }
+
+  const leaves = Object.fromEntries(
+    LEAVES.map((leaf) => [leaf, distribution(sampled.map((l) => l[leaf]))]),
+  ) as Record<Leaf, Distribution>;
+  const parts = sampled.map((l) =>
+    combine((leaf) => rescale(l[leaf], leaves[leaf], leafMax(leaf))),
+  );
+  const calibration: Calibration = {
+    leaves,
+    parts: {
+      roles: distribution(parts.map((p) => p.roles)),
+      typing: distribution(parts.map((p) => p.typing)),
+      stats: distribution(parts.map((p) => p.stats)),
+    },
+  };
+  calibrationCache.set(key, calibration);
+  return calibration;
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation
+// ---------------------------------------------------------------------------
+
+export interface RoleCheck {
+  label: string;
+  count: number;
+  target: number;
+  weight: number;
+}
+
+export interface TypeScore {
+  name: TypeName;
+  /** Weaknesses minus resistances and immunities. */
+  net: number;
+  /** 1 while at most one net weakness, then 15% less per extra one. */
+  value: number;
+}
+
+export interface EvaluationReport {
+  /** 0 to 100. */
+  value: number;
+
+  /** The three parts, 0 to 1 (relative to the pool when calibrated). */
+  roles: number;
+  typing: number;
+  stats: number;
+
+  roleChecks: RoleCheck[];
+
+  typeMatchups: TypeScore[];
+  defensive: number;
+  ownTypes: number;
+  totalTypes: number;
+
+  /** Average of HP, Def, SpD, Spe and the better attacking stat. */
+  statValue: number;
+  physical: number;
+  special: number;
+  physicallyBulky: number;
+  speciallyBulky: number;
+  offenseSplit: number;
+  defenseSplit: number;
+  speedBands: number;
+  fast: number;
+  fastTarget: number;
+  speedProfile: number;
+
+  unsupportedWeather: string[];
+  weatherPenalty: number;
+}
+
+function adjustedStats(
+  mon: Species,
+  state: AlgorithmState,
+  doubles: boolean,
+): MutableStats {
+  const stats = { ...mon.baseStats };
+  if (state.eviolite && mon.nfe) {
+    stats.def *= 1.5;
+    stats.spd *= 1.5;
+  }
+  for (const booster of STAT_BOOSTERS)
+    if (hasAbility(mon, booster.abilities)) booster.boost(stats, doubles);
+  if (mon.types.includes("Rock") && hasAbility(mon, ["Sand Stream"]))
+    stats.spd *= 1.5;
+  return stats;
+}
+
+/** 1 if each side holds at least a third of the roster, less below that. */
+function splitScore(sideA: number, sideB: number, size: number): number {
+  return Math.min(1, Math.min(sideA, sideB) / (size / 3));
+}
+
+/** Contribution of one Pokémon against one attacking type: + resists, - weak. */
+function typeContribution(
+  mon: Species,
+  type: TypeName,
+  state: AlgorithmState,
+): number {
+  const immunities = IMMUNITY_ABILITIES[type];
+  if (immunities && hasAbility(mon, immunities)) return 1.5;
+  const effectiveness = state.dataTypes.totalEffectiveness(type, mon.types);
+  if (effectiveness === 0 || effectiveness <= 0.25) return 1.5;
+  if (effectiveness < 1) return 1;
+  if (effectiveness === 1) return 0;
+  if (effectiveness < 4) return -1;
+  return -1.5;
+}
+
+function measure(team: Species[], state: AlgorithmState, doubles: boolean) {
+  const size = team.length;
+
+  // Roles
+  const specs = (doubles ? DOUBLES_ROLES : SINGLES_ROLES).filter((spec) =>
+    state.availableRoles.has(spec.role),
+  );
+  const totalWeight = specs.reduce((sum, spec) => sum + spec.weight, 0) || 1;
+  const roleChecks: RoleCheck[] = specs.map((spec) => ({
+    label: spec.label,
+    count: team.filter((mon) => fillsRole(state, spec.role, mon)).length,
+    target: spec.target,
+    weight: spec.weight / totalWeight,
+  }));
+  const roles = roleChecks.reduce(
+    (sum, check) =>
+      sum + (check.weight * Math.min(check.count, check.target)) / check.target,
+    0,
+  );
+
+  // Typing
+  const typeMatchups: TypeScore[] = state.types.map((name) => {
+    const balance = team.reduce(
+      (sum, mon) => sum + typeContribution(mon, name, state),
+      0,
+    );
+    const net = -balance;
+    const value = net <= 1 ? 1 : Math.max(0, 1 - 0.15 * (net - 1));
+    return { name, net, value };
+  });
+  const defensive =
+    typeMatchups.reduce((sum, t) => sum + t.value, 0) /
+    Math.max(typeMatchups.length, 1);
+  const ownTypes = new Set(team.flatMap((mon) => mon.types)).size;
+  const spread = Math.min(1, ownTypes / Math.max(state.types.length, 1));
+
+  // Stats
+  let statSum = 0;
+  let physical = 0;
+  let special = 0;
+  let physicallyBulky = 0;
+  let speciallyBulky = 0;
+  const bands = new Set<number>();
+  let fast = 0;
+  for (const mon of team) {
+    const s = adjustedStats(mon, state, doubles);
+    statSum += s.hp + s.def + s.spd + s.spe + Math.max(s.atk, s.spa);
+
+    if (s.atk >= SPLIT_RATIO * s.spa) physical++;
+    else if (s.spa >= SPLIT_RATIO * s.atk) special++;
+    else {
+      physical += 0.5;
+      special += 0.5;
+    }
+    if (s.def >= SPLIT_RATIO * s.spd) physicallyBulky++;
+    else if (s.spd >= SPLIT_RATIO * s.def) speciallyBulky++;
+    else {
+      physicallyBulky += 0.5;
+      speciallyBulky += 0.5;
+    }
+
+    const speed = mon.baseStats.spe;
+    bands.add(SPEED_BANDS.filter((limit) => speed >= limit).length);
+    if (speed >= FAST_SPEED) fast++;
+  }
+  const statValue = size > 0 ? statSum / size : 0;
+  const offenseSplit = splitScore(physical, special, size);
+  const defenseSplit = splitScore(physicallyBulky, speciallyBulky, size);
+  const fastTarget = Math.max(1, Math.round(size / 4));
+  const speedProfile =
+    0.5 * (bands.size / (SPEED_BANDS.length + 1)) +
+    0.5 * Math.min(1, fast / fastTarget);
+
+  // Weather
+  const unsupportedWeather: string[] = [];
+  for (const weather of WEATHERS) {
+    const setters = team.filter((mon) => hasAbility(mon, weather.setters));
+    if (setters.length === 0) continue;
+    const abusers = team.filter(
+      (mon) =>
+        hasAbility(mon, weather.abuserAbilities) ||
+        mon.types.includes(weather.abuserType),
+    );
+    const supported = abusers.some((abuser) =>
+      setters.some((setter) => setter !== abuser),
+    );
+    if (!supported)
+      unsupportedWeather.push(
+        weather.name === "Snow" && state.generation < 9 ? "Hail" : weather.name,
+      );
+  }
+
+  const leaves: Leaves = {
+    roles,
+    defensive,
+    spread,
+    statValue: statValue / 500,
+    offenseSplit,
+    defenseSplit,
+    speedProfile,
+  };
+
+  return {
+    leaves,
+    details: {
+      roleChecks,
+      typeMatchups,
+      defensive,
+      ownTypes,
+      totalTypes: state.types.length,
+      statValue,
+      physical,
+      special,
+      physicallyBulky,
+      speciallyBulky,
+      offenseSplit,
+      defenseSplit,
+      speedBands: bands.size,
+      fast,
+      fastTarget,
+      speedProfile,
+      unsupportedWeather,
+      weatherPenalty: WEATHER_PENALTY * unsupportedWeather.length,
+    },
+  };
+}
+
+function score(
+  team: Species[],
+  state: AlgorithmState,
+  doubles: boolean,
+  calibration?: Calibration,
+): EvaluationReport {
+  const { leaves, details } = measure(team, state, doubles);
+  let parts: Record<Part, number>;
+  if (calibration) {
+    const combined = combine((leaf) =>
+      rescale(leaves[leaf], calibration.leaves[leaf], leafMax(leaf)),
+    );
+    parts = {
+      roles: rescale(combined.roles, calibration.parts.roles),
+      typing: rescale(combined.typing, calibration.parts.typing),
+      stats: rescale(combined.stats, calibration.parts.stats),
+    };
+  } else {
+    parts = combine((leaf) => Math.min(1, leaves[leaf]));
+  }
+  const { roles, typing, stats } = parts;
+
+  const value =
+    100 *
+      (PART_WEIGHTS.roles * roles +
+        PART_WEIGHTS.typing * typing +
+        PART_WEIGHTS.stats * stats) -
+    details.weatherPenalty;
+
+  return { value, roles, typing, stats, ...details };
 }
 
 export async function evaluateTeam(
   teamPokemon: Species[] | Species[][],
   stateOrSource: AlgorithmState | DexSource,
-  doubles?: boolean,
+  doubles = false,
   restriction?: Restriction,
+  calibration?: Calibration,
 ): Promise<EvaluationReport> {
   const algorithmState = isAlgorithmState(stateOrSource)
     ? stateOrSource
     : await calculateData(stateOrSource, restriction);
+  const team = (teamPokemon as (Species | Species[])[]).flat();
+  return score(team, algorithmState, doubles, calibration);
+}
 
-  const mergedTeam: Species[] = [];
-  if (teamPokemon.length > 0) {
-    for (let i = 0; i < teamPokemon.length; i++) {
-      const entry = teamPokemon[i];
-      if (Array.isArray(entry)) {
-        for (let j = 0; j < entry.length; j++) mergedTeam.push(entry[j]);
-      } else {
-        mergedTeam.push(entry);
-      }
-    }
+// ---------------------------------------------------------------------------
+// Team generation: hill climbing over single-Pokémon swaps
+// ---------------------------------------------------------------------------
+
+function isMega(species: Species): boolean {
+  return species.forme.includes("Mega");
+}
+
+/** Species Clause (by Dex number) and at most one Mega. */
+function fits(candidate: Species, others: Species[]): boolean {
+  return !others.some(
+    (other) =>
+      other.num === candidate.num || (isMega(other) && isMega(candidate)),
+  );
+}
+
+function randomPick(row: Species[], others: Species[]): Species | undefined {
+  if (row.length === 0) return undefined;
+  for (let tries = 0; tries < 100; tries++) {
+    const candidate = row[Math.floor(Math.random() * row.length)];
+    if (fits(candidate, others)) return candidate;
   }
-  const numberOfPokemon = mergedTeam.length;
+  return row[Math.floor(Math.random() * row.length)];
+}
 
-  const evaluationReport: EvaluationReport = {
-    value: 1,
-  };
-  if (numberOfPokemon > 0) {
-    const rockers = algorithmState.rocker.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
-    const hazardRemovals = algorithmState.hazardRemover.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
-    const otherHazards = algorithmState.otherHazards.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
-    const momentumUser = algorithmState.momentumUser.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
-    const typeMatchups = algorithmState.types.map((type) => {
-      return { name: type.name, value: 1 };
-    });
-    const typeExists = algorithmState.types.map((type) => {
-      return { name: type.name, value: 0 };
-    });
-    const fakeOutUser = algorithmState.fakeOutUser.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
-    const tailwindUser = algorithmState.tailwindUser.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
-    const redirectUser = algorithmState.redirectUser.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
-    const intimidateUser = algorithmState.intimidateUser.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
-    const speedControlUser = algorithmState.speedControlUser.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
-    const trickRoomUser = algorithmState.trickRoomUser.filter((s) =>
-      mergedTeam.some((mergedMon) => mergedMon.id === s.id),
-    ).length;
+function fixedPick(
+  filterList: (Species | -1)[][],
+  row: number,
+  slot: number,
+): Species | undefined {
+  const fixed = filterList[row]?.[slot];
+  return fixed && fixed !== -1 ? fixed : undefined;
+}
 
-    let statValue = 0;
-
-    for (const mon of mergedTeam) {
-      const stats = { ...mon.baseStats };
-      // Eviolite boost
-      if (algorithmState.eviolite && mon.name in algorithmState.prevos) {
-        stats.def *= 1.5;
-        stats.spd *= 1.5;
-      }
-      // Handle stat boosting abilities
-      for (const abilityBoost of algorithmState.abilityBooster) {
-        if (getAbilityMons([mon], abilityBoost.names).length > 0)
-          abilityBoost.handler(stats);
-      }
-
-      if (
-        mon.types.includes("Rock") &&
-        getAbilityMons([mon], ["Sand Stream"]).length > 0
-      )
-        stats.spd *= 1.5;
-
-      const statTotal =
-        stats.atk + stats.def + stats.hp + stats.spa + stats.spd + stats.spe;
-      statValue += statTotal;
-
-      let hasLevitate = false;
-      if (getAbilityMons([mon], ["Levitate"]).length > 0) hasLevitate = true;
-
-      let waterImmune = false;
-      if (
-        getAbilityMons([mon], ["Dry Skin", "Water Absorb", "Storm Drain"])
-          .length > 0
-      )
-        waterImmune = true;
-
-      let electricImmune = false;
-      if (
-        getAbilityMons([mon], ["Volt Absorb", "Lightning Rod", "Motor Drive"])
-          .length > 0
-      )
-        electricImmune = true;
-
-      let fireImmune = false;
-      if (getAbilityMons([mon], ["Flash Fire"]).length > 0) fireImmune = true;
-
-      let grassImmune = false;
-      if (getAbilityMons([mon], ["Sap Sipper"]).length > 0) grassImmune = true;
-
-      for (const typeMatchup of typeMatchups) {
-        if (typeMatchup.name === "Ground" && hasLevitate)
-          typeMatchup.value += 2;
-        else if (typeMatchup.name === "Water" && waterImmune)
-          typeMatchup.value += 2;
-        else if (typeMatchup.name === "Electric" && electricImmune)
-          typeMatchup.value += 2;
-        else if (typeMatchup.name === "Fire" && fireImmune)
-          typeMatchup.value += 2;
-        else if (typeMatchup.name === "Grass" && grassImmune)
-          typeMatchup.value += 2;
-        else
-          typeMatchup.value +=
-            2 -
-            algorithmState.dataTypes.totalEffectiveness(
-              typeMatchup.name,
-              mon.types,
-            ) /
-              2;
-      }
-      for (const type of mon.types) {
-        typeExists
-          .filter((typeExistance) => typeExistance.name === type)
-          .forEach((typeExistance) => (typeExistance.value = 1));
-      }
+function randomTeam(
+  species: Species[][],
+  requirements: number[],
+  filterList: (Species | -1)[][],
+): Species[][] {
+  const fixed = filterList.flat().filter((s): s is Species => s !== -1);
+  const team: Species[][] = [];
+  for (let row = 0; row < requirements.length; row++) {
+    const picks: Species[] = [];
+    for (let slot = 0; slot < requirements[row]; slot++) {
+      const pick =
+        fixedPick(filterList, row, slot) ??
+        randomPick(species[row] ?? [], [...fixed, ...team.flat(), ...picks]);
+      if (pick) picks.push(pick);
     }
-
-    for (const typeMatchup of typeMatchups)
-      typeMatchup.value /= numberOfPokemon;
-
-    const typeMatchupValue =
-      typeMatchups.reduce(
-        (previousValue: number, currentValue) =>
-          previousValue + currentValue.value,
-        0,
-      ) / algorithmState.types.length;
-    const ownTypesCovered =
-      typeExists.reduce(
-        (previousValue: number, currentValue) =>
-          previousValue + currentValue.value,
-        0,
-      ) / algorithmState.types.length;
-
-    // Using 600 as a basemark of good stats
-    statValue = statValue / (600 * numberOfPokemon);
-
-    evaluationReport.statValue = statValue;
-    evaluationReport.rocker = rockers;
-    evaluationReport.hazardRemovals = hazardRemovals;
-    evaluationReport.otherHazards = otherHazards;
-    evaluationReport.ownTypesCovered = ownTypesCovered;
-    evaluationReport.typeMatchups = typeMatchups;
-    evaluationReport.typeMatchupValue = typeMatchupValue;
-    evaluationReport.momentumUser = momentumUser;
-
-    evaluationReport.fakeOutUser = fakeOutUser;
-    evaluationReport.tailwindUser = tailwindUser;
-    evaluationReport.redirectUser = redirectUser;
-    evaluationReport.intimidateUser = intimidateUser;
-    evaluationReport.speedControlUser = speedControlUser;
-    evaluationReport.trickRoomUser = trickRoomUser;
-
-    evaluationReport.value =
-      statValue *
-      // If balanced, should be around 1
-      typeMatchupValue *
-      // +3 since essential for Gen 4, Rest 1
-      (algorithmState.rocker.length > 0 ? Math.log(rockers + 3) : 1) *
-      // +3 since essential for Gen 6 >=, otherwise +6
-      (algorithmState.hazardRemover.length > 0
-        ? Math.log(hazardRemovals + (algorithmState.generation >= 6 ? 3 : 6))
-        : 1) *
-      // +6 since not essential
-      (algorithmState.otherHazards.length > 0
-        ? Math.log(otherHazards + 6)
-        : 1) *
-      // +4 since not essential
-      (algorithmState.momentumUser.length > 0
-        ? Math.log(momentumUser + 4)
-        : 1) *
-      (doubles
-        ? // +6 since not essential
-          (algorithmState.fakeOutUser.length > 0
-            ? Math.log(fakeOutUser + 6)
-            : 1) *
-          // +6 since not essential
-          (algorithmState.tailwindUser.length > 0
-            ? Math.log(tailwindUser + 6)
-            : 1) *
-          // +6 since not essential
-          (algorithmState.redirectUser.length > 0
-            ? Math.log(redirectUser + 6)
-            : 1) *
-          // +6 since not essential
-          (algorithmState.intimidateUser.length > 0
-            ? Math.log(intimidateUser + 6)
-            : 1) *
-          // +6 since not essential
-          (algorithmState.speedControlUser.length > 0
-            ? Math.log(speedControlUser + 6)
-            : 1) *
-          // +6 since not essential
-          (algorithmState.trickRoomUser.length > 0
-            ? Math.log(trickRoomUser + 6)
-            : 1)
-        : 1) *
-      // Can only reduce, since max is 1
-      ownTypesCovered;
-    // TODO: Implement Weather Bonus
+    team.push(picks);
   }
+  return team;
+}
 
-  return evaluationReport;
+function swapOne(
+  team: Species[][],
+  species: Species[][],
+  filterList: (Species | -1)[][],
+): Species[][] | undefined {
+  const free: [number, number][] = [];
+  team.forEach((picks, row) =>
+    picks.forEach((_, slot) => {
+      if (!fixedPick(filterList, row, slot) && (species[row]?.length ?? 0) > 1)
+        free.push([row, slot]);
+    }),
+  );
+  if (free.length === 0) return undefined;
+
+  const [row, slot] = free[Math.floor(Math.random() * free.length)];
+  const others = team.flat().filter((mon) => mon !== team[row][slot]);
+  for (let tries = 0; tries < 20; tries++) {
+    const candidate =
+      species[row][Math.floor(Math.random() * species[row].length)];
+    if (candidate === team[row][slot] || !fits(candidate, others)) continue;
+    const next = team.map((picks) => [...picks]);
+    next[row][slot] = candidate;
+    return next;
+  }
+  return team;
 }
 
 export async function generateTeam(
@@ -531,76 +785,37 @@ export async function generateTeam(
   requirements: number[],
   filterList: (Species | -1)[][] = [],
   algorithmState?: AlgorithmState,
-  doubles?: boolean,
+  doubles = false,
   iterations = 1000,
   restriction?: Restriction,
 ): Promise<[Species[][], EvaluationReport]> {
-  if (!algorithmState)
-    algorithmState = await calculateData(source, restriction);
+  const state = algorithmState ?? (await calculateData(source, restriction));
+  const calibration = await calibrate(state, species, requirements, doubles);
+  const evaluate = (team: Species[][]) =>
+    score(team.flat(), state, doubles, calibration);
 
-  let bestTeam = [] as Species[][];
-  let bestEvaluation: EvaluationReport = {
-    value: 0,
-  };
+  const restarts = 4;
+  const steps = Math.max(1, Math.floor(iterations / restarts));
 
-  for (let i = 0; i < iterations; i++) {
-    const newTeam: Species[][] = [];
-    for (let j = 0; j < requirements.length; j++) {
-      const currentRequirementSpecies: Species[] = [];
-      const workingSpecies = species[j];
-      for (let k = 0; k < requirements[j]; k++) {
-        if (filterList[j] && filterList[j][k] && filterList[j][k] !== -1) {
-          const fixedSpecies = filterList[j][k];
-          if (fixedSpecies && fixedSpecies !== -1) {
-            currentRequirementSpecies.push(fixedSpecies);
-          }
-        } else {
-          const numberOfTries = 100;
-          let foundMon = 0;
-          for (let l = 0; l < numberOfTries; l++) {
-            foundMon = getRandomInt(workingSpecies.length);
-            // Species Clause
-            if (
-              !newTeam.some((entryList) =>
-                entryList.some((s) =>
-                  filterPokemonList(s, workingSpecies, foundMon),
-                ),
-              ) &&
-              !currentRequirementSpecies.some((s) =>
-                filterPokemonList(s, workingSpecies, foundMon),
-              )
-            )
-              break;
-          }
-          currentRequirementSpecies.push(workingSpecies[foundMon]);
-        }
+  let bestTeam: Species[][] = [];
+  let best: EvaluationReport | undefined;
+  for (let restart = 0; restart < restarts; restart++) {
+    let team = randomTeam(species, requirements, filterList);
+    let current = evaluate(team);
+    for (let step = 1; step < steps; step++) {
+      const candidate = swapOne(team, species, filterList);
+      if (!candidate) break;
+      const evaluation = evaluate(candidate);
+      if (evaluation.value >= current.value) {
+        team = candidate;
+        current = evaluation;
       }
-      newTeam.push(currentRequirementSpecies);
     }
-    const teamEvaluation = await evaluateTeam(
-      newTeam,
-      algorithmState,
-      doubles,
-      restriction,
-    );
-    if (teamEvaluation.value > bestEvaluation.value) {
-      bestEvaluation = teamEvaluation;
-      bestTeam = newTeam;
+    if (!best || current.value > best.value) {
+      best = current;
+      bestTeam = team;
     }
   }
 
-  return [bestTeam, bestEvaluation];
-}
-
-function filterPokemonList(
-  value: Species,
-  workingSpecies: Species[],
-  foundMon: number,
-): boolean {
-  return (
-    // Species Clause goes by Dex number, so a Mega and its base form clash.
-    value.num === workingSpecies[foundMon].num ||
-    (value.name.includes("-Mega") &&
-      workingSpecies[foundMon].name.includes("-Mega"))
-  );
+  return [bestTeam, best ?? evaluate(bestTeam)];
 }

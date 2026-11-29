@@ -1,4 +1,4 @@
-import type { GenerationNum, ID, ModData, ModdedDex } from "@pkmn/dex";
+import type { Data, GenerationNum, ID, ModData, ModdedDex } from "@pkmn/dex";
 import { Dex } from "@pkmn/dex";
 import { Generation, Generations } from "@pkmn/data";
 import * as championsData from "@pkmn/mods/champions";
@@ -10,14 +10,18 @@ export type DexMod = "champions";
 export interface DexSource {
   generation: GenerationNum;
   mod?: DexMod;
+  /** National Dex: Pokémon and moves from past games stay legal. */
+  natDex?: boolean;
 }
 
 export const CHAMPIONS: DexSource = { generation: 9, mod: "champions" };
 
-const generations = new Generations(Dex);
-
 let championsDex: ModdedDex | undefined;
-let championsGeneration: Generation | undefined;
+const generationCache = new Map<string, Generation>();
+
+export function dexKey(source: DexSource): string {
+  return `${source.generation}|${source.mod ?? ""}|${source.natDex ? "natdex" : ""}`;
+}
 
 export function getDex(source: DexSource): ModdedDex {
   if (source.mod === "champions") {
@@ -30,16 +34,25 @@ export function getDex(source: DexSource): ModdedDex {
   return Dex.forGen(source.generation);
 }
 
+function natDexExists(data: Data): boolean {
+  if (!data.exists) return false;
+  if (data.kind === "Ability" && data.id === "noability") return false;
+  if (!("isNonstandard" in data) || !data.isNonstandard) return true;
+  return data.isNonstandard === "Past" || data.isNonstandard === "Unobtainable";
+}
+
 export function getGeneration(source: DexSource): Generation {
-  if (source.mod === "champions") {
-    // Generations.get() would call forGen() and drop the mod again.
-    championsGeneration ??= new Generation(
+  const key = dexKey(source);
+  let generation = generationCache.get(key);
+  if (!generation) {
+    // Built directly: Generations.get() would call forGen() and drop the mod.
+    generation = new Generation(
       getDex(source),
-      Generations.DEFAULT_EXISTS,
+      source.natDex ? natDexExists : Generations.DEFAULT_EXISTS,
     );
-    return championsGeneration;
+    generationCache.set(key, generation);
   }
-  return generations.get(source.generation);
+  return generation;
 }
 
 export function dexLabel(source: DexSource): string {

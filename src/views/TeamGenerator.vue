@@ -60,7 +60,7 @@ const league = ref({
 
 const team: Ref<Species[][]> = ref([]);
 const loading = ref(false);
-const evaluationReport: Ref<EvaluationReport> = ref({ value: 0 });
+const evaluationReport: Ref<EvaluationReport | undefined> = ref();
 
 const filter = ref([] as (Species | -1)[][]);
 const excluded = ref([] as SpeciesName[]);
