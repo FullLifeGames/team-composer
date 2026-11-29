@@ -332,7 +332,7 @@ const selectedLeague = ref(initalLeagueObject);
 emit("change", initalLeagueObject);
 
 watch(selectedLeague, () => {
-  if (selectedLeague) {
+  if (selectedLeague.value) {
     router.replace({
       name: props.routeName,
       params: { league: selectedLeague.value.displayName },

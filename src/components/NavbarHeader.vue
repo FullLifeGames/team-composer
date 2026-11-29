@@ -70,7 +70,7 @@
               <a
                 class="nav-link"
                 href="javascript:;"
-                onclick="parentNode.submit();"
+                onclick="parentNode.submit()"
               >
                 <i-bi-paypal />
               </a>

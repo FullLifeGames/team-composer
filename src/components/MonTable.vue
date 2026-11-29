@@ -5,8 +5,7 @@
       hover
       :items="speciesRows"
       :fields="fields"
-      :is-busy="isBusy"
-      :sort-by-formatted="true"
+      :busy="isBusy"
       :sort-null-last="true"
     >
       <template #cell()="data">
@@ -14,7 +13,7 @@
           {{ data.value }}
           <MonRenderer
             :generation="props.league.generation"
-            :mon="data.item[data.field.key]"
+            :mon="data.item[data.field.key] as Species"
           />
         </div>
       </template>
@@ -29,7 +28,6 @@ import { Generations } from "@pkmn/data";
 import type { Species } from "@pkmn/dex";
 
 import { Dex } from "@pkmn/dex";
-import "@pkmn/dex/build/learnsets.min.js";
 import type { Ref } from "vue";
 
 const props = defineProps<{
@@ -57,8 +55,8 @@ const fields = computed(() => {
       key: `Tier ${index + 1}`,
       label: `Tier ${index + 1}`,
       sortable: true,
-      formatter: (value: Species) => {
-        return value?.name;
+      formatter: ({ value }: { value: unknown }) => {
+        return (value as Species | null)?.name ?? "";
       },
       sortByFormatted: true,
     };
@@ -129,7 +127,7 @@ const filteredSpecies: Ref<Species[][]> = asyncComputed(async () => {
       async (speciesList) => await filterSpeciesArray(speciesList),
     ),
   );
-});
+}, []);
 
 const speciesRows = computed(() => {
   if (filteredSpecies.value) {
