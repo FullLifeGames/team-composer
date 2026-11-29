@@ -1,10 +1,9 @@
-import type { GenerationNum } from "@pkmn/dex";
+import type { DexSource } from "@/util/dex";
 
 export type Restriction = "Pentagon" | "Plus" | "Galar" | "Paldea";
 
-export interface League {
+export interface League extends DexSource {
   displayName: string;
-  generation: GenerationNum;
   restriction?: Restriction;
   requirements: number[];
   language: "en" | "de";

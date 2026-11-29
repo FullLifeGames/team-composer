@@ -11,7 +11,8 @@
     "sourceMap": true,
     "types": ["unplugin-icons/types/vue", "vite/client"],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@pkmn/mods/*": ["./node_modules/@pkmn/mods/build/*"]
     },
     "lib": ["esnext", "dom", "dom.iterable"]
   },

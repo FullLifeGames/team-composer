@@ -12,7 +12,8 @@
 <script setup lang="ts">
 import type { League } from "@/types/league";
 
-import { Dex, type GenerationNum } from "@pkmn/dex";
+import type { Species } from "@pkmn/dex";
+import { CHAMPIONS, type DexSource, dexLabel, getDex } from "@/util/dex";
 
 import brlS2CSV from "@/assets/leagues/BRL_S2.csv?url";
 import gpcCSV from "@/assets/leagues/GPC.csv?url";
@@ -43,54 +44,40 @@ import { useRouter } from "vue-router";
 
 const router = useRouter();
 
-function dexReceiver(generation: GenerationNum): League {
-  function createCSV() {
-    const genDex = Dex.forGen(generation);
-    const allSpecies = genDex.species.all();
-    const genOUMons = allSpecies.filter(
-      (species) =>
-        species.tier === "OU" ||
-        species.tier === "(OU)" ||
-        species.tier === "UUBL",
-    );
-    const genUUMons = allSpecies.filter(
-      (species) => species.tier === "UU" || species.tier === "RUBL",
-    );
-    const genRUMons = allSpecies.filter(
-      (species) => species.tier === "RU" || species.tier === "NUBL",
-    );
-    const genNUMons = allSpecies.filter(
-      (species) => species.tier === "NU" || species.tier === "PUBL",
-    );
+function dexReceiver(source: DexSource): League {
+  // Champions has no NU tier: everything below UU is RU.
+  const rowCount = source.mod === "champions" || source.generation <= 4 ? 3 : 4;
 
-    let csv = "";
-    if (generation > 4) {
-      csv +=
-        genOUMons.join("\t\t") +
-        "\n" +
-        genUUMons.join("\t\t") +
-        "\n" +
-        genRUMons.join("\t\t") +
-        "\n" +
-        genNUMons.join("\t\t");
-    } else {
-      csv +=
-        genOUMons.join("\t\t") +
-        "\n" +
-        genUUMons.join("\t\t") +
-        "\t\t" +
-        genRUMons.join("\t\t") +
-        "\n" +
-        genNUMons.join("\t\t");
-    }
-    return csv;
+  function createCSV() {
+    const allSpecies = getDex(source)
+      .species.all()
+      .filter(
+        (species) =>
+          !species.isNonstandard &&
+          // In-battle formes (Mimikyu-Busted, ...) are no picks, Megas are.
+          (!species.battleOnly ||
+            species.forme.includes("Mega") ||
+            species.isPrimal),
+      );
+    const inTiers = (...tiers: string[]) =>
+      allSpecies.filter((species) => tiers.includes(species.tier));
+    const ou = inTiers("OU", "(OU)", "UUBL");
+    const uu = inTiers("UU", "RUBL");
+    const ru = inTiers("RU", "NUBL");
+    const nu = inTiers("NU", "PUBL");
+
+    let rows: Species[][];
+    if (source.mod === "champions") rows = [ou, uu, ru];
+    else if (source.generation > 4) rows = [ou, uu, ru, nu];
+    else rows = [ou, [...uu, ...ru], nu];
+    return rows.map((row) => row.join("\t\t")).join("\n");
   }
 
   return {
-    displayName: `Gen ${generation}`,
-    generation: generation,
+    ...source,
+    displayName: dexLabel(source),
     language: "en",
-    requirements: generation > 4 ? [3, 3, 3, 3] : [4, 4, 4],
+    requirements: rowCount === 4 ? [3, 3, 3, 3] : [4, 4, 4],
     csvFunc: createCSV,
   };
 }
@@ -119,15 +106,16 @@ const leagues: League[] = [
     requirements: [3, 4, 4],
     language: "de",
   },
-  dexReceiver(1),
-  dexReceiver(2),
-  dexReceiver(3),
-  dexReceiver(4),
-  dexReceiver(5),
-  dexReceiver(6),
-  dexReceiver(7),
-  dexReceiver(8),
-  dexReceiver(9),
+  dexReceiver({ generation: 1 }),
+  dexReceiver({ generation: 2 }),
+  dexReceiver({ generation: 3 }),
+  dexReceiver({ generation: 4 }),
+  dexReceiver({ generation: 5 }),
+  dexReceiver({ generation: 6 }),
+  dexReceiver({ generation: 7 }),
+  dexReceiver({ generation: 8 }),
+  dexReceiver({ generation: 9 }),
+  dexReceiver(CHAMPIONS),
   initalLeagueObject,
   {
     displayName: "GPL S5",
@@ -302,8 +290,12 @@ const leagues: League[] = [
 
 const leaguesOptions = computed(() =>
   leagues.map((league) => {
+    const label = dexLabel(league);
     return {
-      name: `${league.displayName} (Gen ${league.generation})`,
+      name:
+        league.displayName === label
+          ? label
+          : `${league.displayName} (${label})`,
       league: league,
     };
   }),

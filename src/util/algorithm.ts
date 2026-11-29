@@ -6,12 +6,9 @@ import type {
   TypeName,
 } from "@pkmn/dex";
 import type { Types as DataTypes } from "@pkmn/data";
-import { Generations } from "@pkmn/data";
 
-import { Dex } from "@pkmn/dex";
 import { Restriction } from "@/types/league";
-
-const gens = new Generations(Dex);
+import { type DexSource, getDex, getGeneration } from "@/util/dex";
 
 async function filter<T>(
   arr: readonly T[] | T[],
@@ -50,6 +47,8 @@ export interface AbilityBooster {
 
 export interface AlgorithmState {
   generation: GenerationNum;
+  /** Whether Eviolite exists, so that NFE Pokémon get its bulk boost. */
+  eviolite: boolean;
 
   allSpecies: Species[];
   types: Type[];
@@ -108,13 +107,20 @@ export interface EvaluationReport {
   trickRoomUser?: number;
 }
 
+export function isAlgorithmState(
+  value: AlgorithmState | DexSource,
+): value is AlgorithmState {
+  return "allSpecies" in value;
+}
+
 export async function calculateData(
-  generation: GenerationNum,
+  source: DexSource,
   restriction?: Restriction,
 ): Promise<AlgorithmState> {
-  const generationDex = Dex.forGen(generation);
+  const generation = source.generation;
+  const generationDex = getDex(source);
   const allSpecies = generationDex.species.all();
-  const generationData = gens.get(generation);
+  const generationData = getGeneration(source);
 
   const sunAbilities = ["Drought"];
   const rainAbilities = ["Drizzle"];
@@ -256,6 +262,7 @@ export async function calculateData(
 
   return {
     generation,
+    eviolite: generationData.items.get("Eviolite") !== undefined,
 
     allSpecies,
     types: generationDex.types.all(),
@@ -294,12 +301,13 @@ export async function calculateData(
 
 export async function evaluateTeam(
   teamPokemon: Species[] | Species[][],
-  algorithmState: AlgorithmState | GenerationNum,
+  stateOrSource: AlgorithmState | DexSource,
   doubles?: boolean,
   restriction?: Restriction,
 ): Promise<EvaluationReport> {
-  if (typeof algorithmState === "number")
-    algorithmState = await calculateData(algorithmState, restriction);
+  const algorithmState = isAlgorithmState(stateOrSource)
+    ? stateOrSource
+    : await calculateData(stateOrSource, restriction);
 
   const mergedTeam: Species[] = [];
   if (teamPokemon.length > 0) {
@@ -360,7 +368,7 @@ export async function evaluateTeam(
     for (const mon of mergedTeam) {
       const stats = { ...mon.baseStats };
       // Eviolite boost
-      if (algorithmState.generation >= 5 && mon.name in algorithmState.prevos) {
+      if (algorithmState.eviolite && mon.name in algorithmState.prevos) {
         stats.def *= 1.5;
         stats.spd *= 1.5;
       }
@@ -518,7 +526,7 @@ export async function evaluateTeam(
 }
 
 export async function generateTeam(
-  generation: GenerationNum,
+  source: DexSource,
   species: Species[][],
   requirements: number[],
   filterList: (Species | -1)[][] = [],
@@ -528,7 +536,7 @@ export async function generateTeam(
   restriction?: Restriction,
 ): Promise<[Species[][], EvaluationReport]> {
   if (!algorithmState)
-    algorithmState = await calculateData(generation, restriction);
+    algorithmState = await calculateData(source, restriction);
 
   let bestTeam = [] as Species[][];
   let bestEvaluation: EvaluationReport = {
@@ -590,7 +598,8 @@ function filterPokemonList(
   foundMon: number,
 ): boolean {
   return (
-    value.id === workingSpecies[foundMon].id ||
+    // Species Clause goes by Dex number, so a Mega and its base form clash.
+    value.num === workingSpecies[foundMon].num ||
     (value.name.includes("-Mega") &&
       workingSpecies[foundMon].name.includes("-Mega"))
   );

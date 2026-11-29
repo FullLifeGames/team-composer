@@ -15,7 +15,7 @@
       rows="3"
     ></b-form-textarea>
     <b-form-select
-      v-model="generation"
+      v-model="format"
       class="moreSpace"
       :options="options"
     ></b-form-select>
@@ -30,31 +30,34 @@ import type { Ref } from "vue";
 import type { EvaluationReport } from "@/util/algorithm";
 import { evaluateTeam } from "@/util/algorithm";
 import type { League } from "@/types/league";
-
-import { Dex } from "@pkmn/dex";
+import { CHAMPIONS, type DexSource, dexLabel, getDex } from "@/util/dex";
 
 const currentGen = 9;
 
-const generation = ref(currentGen as GenerationNum);
-
-const options: { value: GenerationNum; text: string }[] = [];
-
+const sources: DexSource[] = [];
 for (let i = 1; i <= currentGen; i++) {
-  options.push({ value: i as GenerationNum, text: i + "" });
+  sources.push({ generation: i as GenerationNum });
 }
+sources.push(CHAMPIONS);
+
+const options = sources.map((source, index) => ({
+  value: index,
+  text: dexLabel(source),
+}));
+
+const format = ref(currentGen - 1);
+const source = computed(() => sources[format.value]);
 
 const team: Ref<Species[][]> = ref([]);
 const evaluationReport: Ref<EvaluationReport> = ref({ value: 0 });
 
 const teamDefinition = ref("");
 
-const league = ref({
-  generation: generation.value,
-} as League);
+const league = computed(() => ({ ...source.value }) as League);
 
 async function evaluate() {
   const sets = teamDefinition.value.split("\n\n");
-  const dex = Dex.forGen(generation.value);
+  const dex = getDex(source.value);
   team.value = [];
   for (let i = 0; i < sets.length; i++) {
     if (i % 3 == 0) {
@@ -67,7 +70,7 @@ async function evaluate() {
       }
     }
   }
-  evaluationReport.value = await evaluateTeam(team.value, generation.value);
+  evaluationReport.value = await evaluateTeam(team.value, source.value);
 }
 </script>
 

@@ -1,7 +1,7 @@
-import type { GenerationNum, Species } from "@pkmn/dex";
+import type { Species } from "@pkmn/dex";
 import translationUrl from "@/assets/pokemonTranslation.json?url";
 
-import { Dex } from "@pkmn/dex";
+import { type DexSource, getDex } from "@/util/dex";
 
 const responseCollection: { [draftMonsUrl: string]: string } = {};
 
@@ -138,10 +138,10 @@ export function rawCSVToMonsList(csv: string): string[][] {
 }
 
 export function stringsToSpecies(
-  generation: GenerationNum,
+  source: DexSource,
   monsList: string[][],
 ): Species[][] {
-  const generationDex = Dex.forGen(generation);
+  const generationDex = getDex(source);
   const speciesList: Species[][] = [];
   for (const monList of monsList) {
     const tempList: Species[] = [];

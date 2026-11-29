@@ -85,7 +85,7 @@ async function getData() {
     }
   }
 
-  species.value = stringsToSpecies(league.value.generation, parsedMons.value);
+  species.value = stringsToSpecies(league.value, parsedMons.value);
   await generate();
 
   loading.value = false;
@@ -97,7 +97,7 @@ async function generate() {
 
   const generateTeam = await getGenerateTeam();
   const result = await generateTeam(
-    league.value.generation,
+    league.value,
     species.value.map((speciesList) =>
       speciesList.filter(
         (mon) => !excluded.value.some((monName) => monName === mon.name),
@@ -141,7 +141,7 @@ function changeDraftMonsUrl(newLeague: League) {
 
 onMounted(() => {
   mounted.value = true;
-  if (league.value.csvLink) {
+  if (league.value.csvLink || league.value.csvFunc) {
     getData();
   }
 });

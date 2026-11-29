@@ -81,7 +81,7 @@ import type { MonFilterOption } from "@/types/monFilterOption";
 import type { Type } from "@pkmn/dex";
 import type { Ability, Move } from "@pkmn/dex-types";
 
-import { Dex } from "@pkmn/dex";
+import { getDex } from "@/util/dex";
 
 const props = defineProps<{
   league: League;
@@ -91,7 +91,7 @@ const emit = defineEmits<{
   (e: "change", filterOptions: MonFilterOption): void;
 }>();
 
-const generationDex = computed(() => Dex.forGen(props.league.generation));
+const generationDex = computed(() => getDex(props.league));
 
 const filterMove = ref(-1 as Move | -1);
 
