@@ -1,4 +1,4 @@
-import path from "path";
+import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import Components from "unplugin-vue-components/vite";
@@ -6,25 +6,30 @@ import Icons from "unplugin-icons/vite";
 import IconsResolver from "unplugin-icons/resolver";
 import AutoImport from "unplugin-auto-import/vite";
 
-import { BootstrapVueNextResolver } from "./src/util/bootstrapVueResolver";
+import { BootstrapVueNextResolver } from "bootstrap-vue-next/resolvers";
 
 const config = defineConfig({
   resolve: {
     alias: {
-      "@": `${path.resolve(__dirname, "src")}`
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
 
   build: {
     minify: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          "@pkmn/dex": ["@pkmn/dex"],
-          "@pkmn/dex/build/learnsets.min.js": [
-            "@pkmn/dex/build/learnsets.min.js",
+        codeSplitting: {
+          groups: [
+            {
+              name: "pkmn-dex",
+              test: /node_modules[\\/]@pkmn[\\/]dex[\\/]build[\\/]index/,
+            },
+            {
+              name: "bootstrap-vue-next",
+              test: /node_modules[\\/]bootstrap-vue-next[\\/]/,
+            },
           ],
-          "bootstrap-vue-next": ["bootstrap-vue-next"],
         },
       },
     },
@@ -54,7 +59,6 @@ const config = defineConfig({
 
   server: {
     port: 3333,
-    base: "./",
   },
 
   base: "./",

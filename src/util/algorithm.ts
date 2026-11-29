@@ -9,7 +9,6 @@ import type { Types as DataTypes } from "@pkmn/data";
 import { Generations } from "@pkmn/data";
 
 import { Dex } from "@pkmn/dex";
-import "@pkmn/dex/build/learnsets.min.js";
 import { Restriction } from "@/types/league";
 
 const gens = new Generations(Dex);

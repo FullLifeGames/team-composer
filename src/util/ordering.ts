@@ -1,6 +1,5 @@
 import type { GenerationNum, Species } from "@pkmn/dex";
 
-import "@pkmn/dex/build/learnsets.min.js";
 import { Restriction } from "@/types/league";
 import { type AlgorithmState, calculateData } from "./algorithm";
 

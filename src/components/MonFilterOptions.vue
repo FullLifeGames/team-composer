@@ -67,9 +67,9 @@
           @update:model-value="changeFilter"
         ></b-form-input>
 
-        <b-input-group-append>
+        <template #append>
           <b-button @click="removeFilters">Clear</b-button>
-        </b-input-group-append>
+        </template>
       </b-input-group>
     </b-form-group>
   </div>
