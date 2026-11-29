@@ -56,7 +56,7 @@ async function setSpeciesList() {
       parsedMons = await rawCSVFileToMonsList(league.value.csvLink);
     }
   }
-  species.value = stringsToSpecies(league.value.generation, parsedMons);
+  species.value = stringsToSpecies(league.value, parsedMons);
 
   loading.value = false;
 }

@@ -24,10 +24,8 @@
 <script setup lang="ts">
 import type { League } from "@/types/league";
 import type { MonFilterOption } from "@/types/monFilterOption";
-import { Generations } from "@pkmn/data";
 import type { Species } from "@pkmn/dex";
-
-import { Dex } from "@pkmn/dex";
+import { getGeneration } from "@/util/dex";
 import type { Ref } from "vue";
 
 const props = defineProps<{
@@ -36,8 +34,7 @@ const props = defineProps<{
   species: Species[][];
 }>();
 
-const gens = new Generations(Dex);
-const generationData = computed(() => gens.get(props.league.generation));
+const generationData = computed(() => getGeneration(props.league));
 
 const stringFilter = computed(() => {
   if (props.monFilterOption.filter) {

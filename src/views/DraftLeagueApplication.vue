@@ -58,10 +58,10 @@ const validateFile = (event: any) => {
         const csvData = event.target.result as string;
         try {
           const mons = rawCSVToMonsList(csvData);
-          stringsToSpecies(currentGeneration.value, mons);
+          stringsToSpecies({ generation: currentGeneration.value }, mons);
         } catch {
           const result = await parseString(csvData);
-          stringsToSpecies(currentGeneration.value, result);
+          stringsToSpecies({ generation: currentGeneration.value }, result);
         }
         report.value = "Works!";
       } catch (e) {

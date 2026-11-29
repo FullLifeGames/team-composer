@@ -26,6 +26,10 @@ const config = defineConfig({
               test: /node_modules[\\/]@pkmn[\\/]dex[\\/]build[\\/]index/,
             },
             {
+              name: "pkmn-mods",
+              test: /node_modules[\\/]@pkmn[\\/]mods[\\/]/,
+            },
+            {
               name: "bootstrap-vue-next",
               test: /node_modules[\\/]bootstrap-vue-next[\\/]/,
             },

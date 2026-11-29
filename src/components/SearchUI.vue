@@ -87,7 +87,7 @@
 import type { League } from "@/types/league";
 import type { Species, SpeciesName } from "@pkmn/dex";
 
-import { Dex } from "@pkmn/dex";
+import { getDex } from "@/util/dex";
 
 const props = defineProps<{
   league: League;
@@ -100,7 +100,7 @@ const emit = defineEmits<{
     excluded: SpeciesName[],
   ): void;
 }>();
-const generationDex = computed(() => Dex.forGen(props.league.generation));
+const generationDex = computed(() => getDex(props.league));
 const allSpecies = computed(() =>
   generationDex.value.species
     .all()

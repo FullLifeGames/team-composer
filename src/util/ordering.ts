@@ -1,7 +1,12 @@
-import type { GenerationNum, Species } from "@pkmn/dex";
+import type { Species } from "@pkmn/dex";
 
 import { Restriction } from "@/types/league";
-import { type AlgorithmState, calculateData } from "./algorithm";
+import type { DexSource } from "@/util/dex";
+import {
+  type AlgorithmState,
+  calculateData,
+  isAlgorithmState,
+} from "./algorithm";
 
 export type OrderingReport = {
   species: Species;
@@ -10,11 +15,12 @@ export type OrderingReport = {
 
 export async function orderSpecies(
   species: Species[] | Species[][],
-  algorithmState: AlgorithmState | GenerationNum,
+  stateOrSource: AlgorithmState | DexSource,
   restriction?: Restriction,
 ): Promise<OrderingReport> {
-  if (typeof algorithmState === "number")
-    algorithmState = await calculateData(algorithmState, restriction);
+  const algorithmState = isAlgorithmState(stateOrSource)
+    ? stateOrSource
+    : await calculateData(stateOrSource, restriction);
 
   const allSpecies: Species[] = [];
   if (species.length > 0) {
