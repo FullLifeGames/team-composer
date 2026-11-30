@@ -52,6 +52,14 @@ const ABILITY_ROLES = {
 type AbilityRole = keyof typeof ABILITY_ROLES;
 type Role = MoveRole | AbilityRole;
 
+/** Before Gen 4 (no Stealth Rock, no U-turn) the checklist leaves these out. */
+const GEN_4_ROLES = new Set<Role>([
+  "rocker",
+  "hazardRemoval",
+  "otherHazards",
+  "momentum",
+]);
+
 interface RoleSpec {
   role: Role;
   label: string;
@@ -228,8 +236,16 @@ export function isAlgorithmState(
   return "allSpecies" in value;
 }
 
-function hasAbility(species: Species, abilities: string[]): boolean {
-  return Object.values(species.abilities).some((a) => abilities.includes(a));
+/** Abilities arrived in Gen 3; older dex data still lists them. */
+function hasAbility(
+  generation: GenerationNum,
+  species: Species,
+  abilities: string[],
+): boolean {
+  return (
+    generation >= 3 &&
+    Object.values(species.abilities).some((a) => abilities.includes(a))
+  );
 }
 
 const stateCache = new Map<string, Promise<AlgorithmState>>();
@@ -279,9 +295,10 @@ async function buildState(
 
   const availableRoles = new Set<Role>();
   for (const role of Object.keys(learners) as MoveRole[])
-    if (learners[role].size > 0) availableRoles.add(role);
+    if (learners[role].size > 0 && (generation >= 4 || !GEN_4_ROLES.has(role)))
+      availableRoles.add(role);
   for (const role of Object.keys(ABILITY_ROLES) as AbilityRole[])
-    if (allSpecies.some((s) => hasAbility(s, ABILITY_ROLES[role])))
+    if (allSpecies.some((s) => hasAbility(generation, s, ABILITY_ROLES[role])))
       availableRoles.add(role);
 
   const byRole = (role: MoveRole) =>
@@ -293,8 +310,7 @@ async function buildState(
     eviolite: data.items.get("Eviolite") !== undefined,
 
     allSpecies,
-    types: dex.types
-      .all()
+    types: [...data.types]
       .map((type) => type.name)
       .filter((name) => name !== "Stellar" && name !== "???"),
     dataTypes: data.types,
@@ -305,7 +321,9 @@ async function buildState(
     fakeOutUser: byRole("fakeOut"),
     tailwindUser: byRole("tailwind"),
     redirectUser: byRole("redirection"),
-    intimidateUser: allSpecies.filter((s) => hasAbility(s, ["Intimidate"])),
+    intimidateUser: allSpecies.filter((s) =>
+      hasAbility(generation, s, ["Intimidate"]),
+    ),
     speedControlUser: byRole("speedDrop"),
     trickRoomUser: byRole("trickRoom"),
   };
@@ -313,7 +331,11 @@ async function buildState(
 
 function fillsRole(state: AlgorithmState, role: Role, mon: Species): boolean {
   if (role in ABILITY_ROLES)
-    return hasAbility(mon, ABILITY_ROLES[role as AbilityRole]);
+    return hasAbility(
+      state.generation,
+      mon,
+      ABILITY_ROLES[role as AbilityRole],
+    );
   return state.learners[role as MoveRole].has(mon.id);
 }
 
@@ -458,6 +480,9 @@ export interface EvaluationReport {
   /** 0 to 100. */
   value: number;
 
+  /** Weight of each part in the score; roles is 0 without a checklist. */
+  weights: Record<"roles" | "typing" | "stats", number>;
+
   /** The three parts, 0 to 1 (relative to the pool when calibrated). */
   roles: number;
   typing: number;
@@ -498,8 +523,12 @@ function adjustedStats(
     stats.spd *= 1.5;
   }
   for (const booster of STAT_BOOSTERS)
-    if (hasAbility(mon, booster.abilities)) booster.boost(stats, doubles);
-  if (mon.types.includes("Rock") && hasAbility(mon, ["Sand Stream"]))
+    if (hasAbility(state.generation, mon, booster.abilities))
+      booster.boost(stats, doubles);
+  if (
+    mon.types.includes("Rock") &&
+    hasAbility(state.generation, mon, ["Sand Stream"])
+  )
     stats.spd *= 1.5;
   return stats;
 }
@@ -516,7 +545,7 @@ function typeContribution(
   state: AlgorithmState,
 ): number {
   const immunities = IMMUNITY_ABILITIES[type];
-  if (immunities && hasAbility(mon, immunities)) return 1.5;
+  if (immunities && hasAbility(state.generation, mon, immunities)) return 1.5;
   const effectiveness = state.dataTypes.totalEffectiveness(type, mon.types);
   if (effectiveness === 0 || effectiveness <= 0.25) return 1.5;
   if (effectiveness < 1) return 1;
@@ -601,11 +630,13 @@ function measure(team: Species[], state: AlgorithmState, doubles: boolean) {
   // Weather
   const unsupportedWeather: string[] = [];
   for (const weather of WEATHERS) {
-    const setters = team.filter((mon) => hasAbility(mon, weather.setters));
+    const setters = team.filter((mon) =>
+      hasAbility(state.generation, mon, weather.setters),
+    );
     if (setters.length === 0) continue;
     const abusers = team.filter(
       (mon) =>
-        hasAbility(mon, weather.abuserAbilities) ||
+        hasAbility(state.generation, mon, weather.abuserAbilities) ||
         mon.types.includes(weather.abuserType),
     );
     const supported = abusers.some((abuser) =>
@@ -652,6 +683,17 @@ function measure(team: Species[], state: AlgorithmState, doubles: boolean) {
   };
 }
 
+/** Gen 1–3 singles has no checklist: typing and stats keep their ratio. */
+function partWeights(hasRoles: boolean): Record<Part, number> {
+  if (hasRoles) return PART_WEIGHTS;
+  const rest = PART_WEIGHTS.typing + PART_WEIGHTS.stats;
+  return {
+    roles: 0,
+    typing: PART_WEIGHTS.typing / rest,
+    stats: PART_WEIGHTS.stats / rest,
+  };
+}
+
 function score(
   team: Species[],
   state: AlgorithmState,
@@ -672,16 +714,18 @@ function score(
   } else {
     parts = combine((leaf) => Math.min(1, leaves[leaf]));
   }
-  const { roles, typing, stats } = parts;
+  const weights = partWeights(details.roleChecks.length > 0);
+  const roles = weights.roles > 0 ? parts.roles : 0;
+  const { typing, stats } = parts;
 
   const value =
     100 *
-      (PART_WEIGHTS.roles * roles +
-        PART_WEIGHTS.typing * typing +
-        PART_WEIGHTS.stats * stats) -
+      (weights.roles * roles +
+        weights.typing * typing +
+        weights.stats * stats) -
     details.weatherPenalty;
 
-  return { value, roles, typing, stats, ...details };
+  return { value, weights, roles, typing, stats, ...details };
 }
 
 export async function evaluateTeam(

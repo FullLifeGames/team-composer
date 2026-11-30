@@ -35,7 +35,7 @@
             @click="open[part.key] = !open[part.key]"
           >
             <div class="d-flex justify-content-between">
-              <span>{{ part.label }} ({{ part.weight }}%)</span>
+              <span>{{ part.label }} ({{ percent(part.weight) }})</span>
               <span>{{ fixed(part.value * 100) }}</span>
             </div>
             <b-collapse v-model="open[part.key]">
@@ -109,7 +109,7 @@ const parts = computed(() => {
     {
       key: "roles" as const,
       label: "Roles",
-      weight: 45,
+      weight: r.weights.roles,
       value: r.roles,
       details: r.roleChecks.map(
         (check) =>
@@ -121,7 +121,7 @@ const parts = computed(() => {
     {
       key: "typing" as const,
       label: "Typing",
-      weight: 35,
+      weight: r.weights.typing,
       value: r.typing,
       details: [
         `Defensive: ${percent(r.defensive)}`,
@@ -132,7 +132,7 @@ const parts = computed(() => {
     {
       key: "stats" as const,
       label: "Stats",
-      weight: 20,
+      weight: r.weights.stats,
       value: r.stats,
       details: [
         `Average stats: ${Math.round(r.statValue)}`,
@@ -147,7 +147,7 @@ const parts = computed(() => {
         } fast (${percent(r.speedProfile)})`,
       ],
     },
-  ];
+  ].filter((part) => part.weight > 0);
 });
 </script>
 
