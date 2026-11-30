@@ -2,6 +2,11 @@ import type { Species } from "@pkmn/dex";
 import translationUrl from "@/assets/pokemonTranslation.json?url";
 
 import { type DexSource, getDex } from "@/util/dex";
+import {
+  splitGermanCSV,
+  type Translation,
+  translatePokemon,
+} from "@/util/germanNames";
 
 const responseCollection: { [draftMonsUrl: string]: string } = {};
 
@@ -23,87 +28,9 @@ export async function parseFile(draftMonsUrl: string) {
 }
 
 export async function parseString(allText: string) {
-  const draftMons: string[][] = [[], [], [], [], [], []];
   const response = await fetch(translationUrl);
-  const translation = await response.json();
-  const lines = allText.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const mons = line.split("\t\t");
-    for (let j = 0; j < mons.length; j++) {
-      const mon = mons[j].trim();
-      if (mon === "Lohgock (ohne Speed Boost)\t   \tCastellith") {
-        draftMons[j].push("Lohgock (ohne Speed Boost)");
-        draftMons[j + 1].push("Castellith");
-      } else if (mon !== "") {
-        if (mon === "Wolwerock-Tag/Nacht") {
-          draftMons[j].push("Wolwerock-Tag");
-          draftMons[j].push("Wolwerock-Nacht");
-        } else {
-          draftMons[j].push(mon);
-        }
-      }
-    }
-  }
-  translation["Rotom-Wash"] = "Rotom-Wash";
-  translation["Porygon-Z"] = "PorygonZ";
-
-  function translatePokemon(pokemon: string) {
-    pokemon = pokemon.replace(" (mit VF)", "");
-    let translatedPokemon = pokemon;
-    if (pokemon.includes("Mega-")) {
-      let nonMega = pokemon.replace("Mega-", "");
-      if (pokemon.includes(" X")) {
-        nonMega = nonMega.replace(" X", "");
-        translatedPokemon = `${translation[nonMega]}megax`;
-      } else if (pokemon.includes(" Y")) {
-        nonMega = nonMega.replace(" Y", "");
-        translatedPokemon = `${translation[nonMega]}megay`;
-      } else {
-        translatedPokemon = `${translation[nonMega]}mega`;
-      }
-    } else if (pokemon.includes("Alola-")) {
-      const nonAlola = pokemon.replace("Alola-", "");
-      translatedPokemon = `${translation[nonAlola]}alola`;
-    } else if (pokemon.includes("Giga-")) {
-      const nonGmax = pokemon.replace("Giga-", "");
-      translatedPokemon = `${translation[nonGmax]}gmax`;
-    } else if (pokemon.includes("Hisui-")) {
-      const nonGmax = pokemon.replace("Hisui-", "");
-      translatedPokemon = `${translation[nonGmax]}hisui`;
-    } else if (pokemon.includes("Galar-")) {
-      const nonGalar = pokemon.replace("Galar-", "");
-      translatedPokemon = `${translation[nonGalar]}galar`;
-    } else if (pokemon.includes("(Tiergeistform)")) {
-      translatedPokemon = `${
-        translation[pokemon.substring(0, pokemon.indexOf(" "))]
-      }therian`;
-    } else if (pokemon.includes("(")) {
-      translatedPokemon =
-        translation[pokemon.substring(0, pokemon.indexOf(" "))];
-    } else if (pokemon.includes("Wolwerock")) {
-      let ext = pokemon.substring(pokemon.indexOf("-") + 1);
-      if (ext === "Tag") ext = "";
-      else if (ext === "Nacht") ext = "midnight";
-      else ext = "dusk";
-
-      translatedPokemon = translation.Wolwerock + ext;
-    } else if (pokemon.includes("-") && translation[pokemon] === undefined) {
-      const ext = pokemon
-        .substring(pokemon.indexOf("-") + 1)
-        .replace("50%", "")
-        .replace("%", "");
-      translatedPokemon =
-        translation[pokemon.substring(0, pokemon.indexOf("-"))] + ext;
-    } else if (pokemon.includes("Quajutsu")) {
-      translatedPokemon = translation.Quajutsu;
-    } else {
-      translatedPokemon = translation[pokemon];
-    }
-    if (translatedPokemon !== undefined)
-      return translatedPokemon.toLowerCase().replace(/[^a-zA-Z0-9]/g, "");
-    else return translatedPokemon;
-  }
+  const translation: Translation = await response.json();
+  const draftMons = splitGermanCSV(allText);
 
   const monsList: string[][] = [];
   const errors: string[] = [];
@@ -111,11 +38,9 @@ export async function parseString(allText: string) {
     const currentTierList: string[] = [];
     for (let j = 0; j < draftMons[i].length; j++) {
       const pokemon = draftMons[i][j];
-      const translatedPokemon = translatePokemon(pokemon);
-      if (translatedPokemon === undefined) {
-        errors.push(pokemon);
-      }
-      currentTierList.push(translatedPokemon);
+      const translatedPokemon = translatePokemon(pokemon, translation);
+      if (translatedPokemon === undefined) errors.push(pokemon);
+      else currentTierList.push(translatedPokemon);
     }
     monsList.push(currentTierList);
   }
