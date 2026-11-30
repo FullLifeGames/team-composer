@@ -224,6 +224,10 @@ describe("gen modes", () => {
       expect.arrayContaining(["Ferrothorn", "Clefable-Mega"]),
     );
     expect(names(pool("Gen 9"))).not.toContain("Mimikyu-Busted");
+    // Cosmetic formes are no picks of their own.
+    expect(names(pool("Gen 9"))).not.toContain("Gastrodon-East");
+    expect(names(pool("Gen 7"))).not.toContain("Minior-Orange");
+    expect(names(pool("Champions VGC"))).not.toContain("Vivillon-Polar");
   });
 });
 
