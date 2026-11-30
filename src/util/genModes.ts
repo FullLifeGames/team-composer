@@ -8,8 +8,12 @@ const UU = ["UU", "RUBL"];
 const RU = ["RU", "NUBL"];
 const NU = ["NU", "PUBL"];
 
-/** In-battle formes (Mimikyu-Busted, ...) are no picks of their own, Megas are. */
+/**
+ * In-battle formes (Mimikyu-Busted, ...) and cosmetic formes (Vivillon-Polar,
+ * Gastrodon-East, ...) are no picks of their own; Megas are.
+ */
 function isDraftable(species: Species): boolean {
+  if (species.isCosmeticForme) return false;
   return (
     !species.battleOnly || species.forme.includes("Mega") || !!species.isPrimal
   );

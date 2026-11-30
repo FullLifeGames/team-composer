@@ -104,7 +104,7 @@ const generationDex = computed(() => getDex(props.league));
 const allSpecies = computed(() =>
   generationDex.value.species
     .all()
-    .filter((species) => species.exists)
+    .filter((species) => species.exists && !species.isCosmeticForme)
     .sort(),
 );
 const allSpeciesOptions = computed(() =>
