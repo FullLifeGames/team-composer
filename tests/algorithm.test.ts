@@ -51,6 +51,19 @@ describe("roles", () => {
     expect(extra.roles).toBeCloseTo(1);
   });
 
+  it("want two Stealth Rock users and two hazard removers", async () => {
+    const report = await evaluateTeam(team(GEN9, "Great Tusk"), GEN9);
+
+    expect(check(report, "Stealth Rock")).toMatchObject({
+      count: 1,
+      target: 2,
+    });
+    expect(check(report, "Hazard removal")).toMatchObject({
+      count: 1,
+      target: 2,
+    });
+  });
+
   it("use the doubles checklist without hazards in doubles", async () => {
     const report = await evaluateTeam(team(GEN9, "Incineroar"), GEN9, true);
     const labels = report.roleChecks.map((c) => c.label);
