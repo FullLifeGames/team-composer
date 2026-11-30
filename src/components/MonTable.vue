@@ -26,6 +26,7 @@ import type { League } from "@/types/league";
 import type { MonFilterOption } from "@/types/monFilterOption";
 import type { Species } from "@pkmn/dex";
 import { getGeneration } from "@/util/dex";
+import { matchesFilter } from "@/util/monFilter";
 import type { Ref } from "vue";
 
 const props = defineProps<{
@@ -35,14 +36,6 @@ const props = defineProps<{
 }>();
 
 const generationData = computed(() => getGeneration(props.league));
-
-const stringFilter = computed(() => {
-  if (props.monFilterOption.filter) {
-    return props.monFilterOption.filter.toLowerCase().trim();
-  } else {
-    return "";
-  }
-});
 
 const isBusy = ref(false);
 
@@ -69,53 +62,14 @@ async function asyncFilter<T>(
 }
 
 async function filterSpeciesArray(speciesList: Species[]) {
-  return await asyncFilter(speciesList, async (entry) => {
-    let filterResult = true;
-    if (props.monFilterOption.filter) {
-      filterResult = entry.name.toLowerCase().includes(stringFilter.value);
-    }
-    if (
-      filterResult &&
-      props.monFilterOption.filterMove &&
-      props.monFilterOption.filterMove !== -1
-    ) {
-      filterResult = await generationData.value.learnsets.canLearn(
-        entry.name,
-        props.monFilterOption.filterMove,
-        props.league.restriction,
-      );
-    }
-    if (
-      filterResult &&
-      props.monFilterOption.filterType1 &&
-      props.monFilterOption.filterType1 !== -1
-    ) {
-      filterResult = entry.types.includes(
-        props.monFilterOption.filterType1.name,
-      );
-    }
-    if (
-      filterResult &&
-      props.monFilterOption.filterType2 &&
-      props.monFilterOption.filterType2 !== -1
-    ) {
-      filterResult = entry.types.includes(
-        props.monFilterOption.filterType2.name,
-      );
-    }
-    if (
-      filterResult &&
-      props.monFilterOption.filterAbility &&
-      props.monFilterOption.filterAbility !== -1
-    ) {
-      filterResult =
-        props.monFilterOption.filterAbility.name === entry.abilities[0] ||
-        props.monFilterOption.filterAbility.name === entry.abilities[1] ||
-        props.monFilterOption.filterAbility.name === entry.abilities.H ||
-        props.monFilterOption.filterAbility.name === entry.abilities.S;
-    }
-    return filterResult;
-  });
+  const tokens = props.monFilterOption.tokens ?? [];
+  if (tokens.length === 0) return speciesList;
+  const learnsets = generationData.value.learnsets;
+  return await asyncFilter(speciesList, (entry) =>
+    matchesFilter(entry, tokens, (species, move) =>
+      learnsets.canLearn(species.name, move, props.league.restriction),
+    ),
+  );
 }
 
 const filteredSpecies: Ref<Species[][]> = asyncComputed(async () => {

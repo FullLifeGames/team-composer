@@ -5,7 +5,11 @@
       route-name="MonFilter"
       @change="changeDraftMonsUrl"
     />
-    <MonFilterOptions :league="league" @change="changeMonFilterOption" />
+    <MonFilterOptions
+      :league="league"
+      :species="species"
+      @change="changeMonFilterOption"
+    />
     <MonTable
       :league="league"
       :mon-filter-option="monFilterOption"
@@ -37,7 +41,7 @@ const league = ref({
 const loading = ref(false);
 
 const species = ref([] as Species[][]);
-const monFilterOption = ref({} as MonFilterOption);
+const monFilterOption = ref({ tokens: [] } as MonFilterOption);
 
 async function setSpeciesList() {
   loading.value = true;
