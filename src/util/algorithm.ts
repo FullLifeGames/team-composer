@@ -40,6 +40,29 @@ const MOVE_ROLES = {
   fakeOut: ["Fake Out"],
   redirection: ["Follow Me", "Rage Powder"],
   trickRoom: ["Trick Room"],
+  // Gen 1–3 only. Toxic, Rest and Body Slam are TMs nearly everyone learns.
+  status: [
+    "Thunder Wave",
+    "Stun Spore",
+    "Glare",
+    "Sleep Powder",
+    "Spore",
+    "Hypnosis",
+    "Lovely Kiss",
+    "Sing",
+    "Will-O-Wisp",
+    "Yawn",
+  ],
+  recovery: [
+    "Recover",
+    "Soft-Boiled",
+    "Milk Drink",
+    "Moonlight",
+    "Morning Sun",
+    "Synthesis",
+    "Slack Off",
+    "Wish",
+  ],
 } satisfies Record<string, string[]>;
 
 type MoveRole = keyof typeof MOVE_ROLES;
@@ -51,14 +74,6 @@ const ABILITY_ROLES = {
 
 type AbilityRole = keyof typeof ABILITY_ROLES;
 type Role = MoveRole | AbilityRole;
-
-/** Before Gen 4 (no Stealth Rock, no U-turn) the checklist leaves these out. */
-const GEN_4_ROLES = new Set<Role>([
-  "rocker",
-  "hazardRemoval",
-  "otherHazards",
-  "momentum",
-]);
 
 interface RoleSpec {
   role: Role;
@@ -72,6 +87,18 @@ const SINGLES_ROLES: RoleSpec[] = [
   { role: "hazardRemoval", label: "Hazard removal", weight: 0.3, target: 2 },
   { role: "momentum", label: "Momentum", weight: 0.25, target: 2 },
   { role: "otherHazards", label: "Other hazards", weight: 0.15, target: 1 },
+];
+
+/**
+ * Gen 1–3 singles: no Stealth Rock or U-turn yet. Spikes and Rapid Spin
+ * arrive in Gen 2 (one Spikes layer there), so Gen 1 checks only status and
+ * recovery.
+ */
+const EARLY_SINGLES_ROLES: RoleSpec[] = [
+  { role: "otherHazards", label: "Spikes", weight: 0.3, target: 1 },
+  { role: "hazardRemoval", label: "Rapid Spin", weight: 0.25, target: 1 },
+  { role: "status", label: "Status spreader", weight: 0.25, target: 2 },
+  { role: "recovery", label: "Recovery", weight: 0.2, target: 2 },
 ];
 
 const DOUBLES_ROLES: RoleSpec[] = [
@@ -294,8 +321,9 @@ async function buildState(
   }
 
   const availableRoles = new Set<Role>();
+  // Baton Pass alone is no momentum: U-turn arrives in Gen 4.
   for (const role of Object.keys(learners) as MoveRole[])
-    if (learners[role].size > 0 && (generation >= 4 || !GEN_4_ROLES.has(role)))
+    if (learners[role].size > 0 && (generation >= 4 || role !== "momentum"))
       availableRoles.add(role);
   for (const role of Object.keys(ABILITY_ROLES) as AbilityRole[])
     if (allSpecies.some((s) => hasAbility(generation, s, ABILITY_ROLES[role])))
@@ -558,9 +586,12 @@ function measure(team: Species[], state: AlgorithmState, doubles: boolean) {
   const size = team.length;
 
   // Roles
-  const specs = (doubles ? DOUBLES_ROLES : SINGLES_ROLES).filter((spec) =>
-    state.availableRoles.has(spec.role),
-  );
+  const checklist = doubles
+    ? DOUBLES_ROLES
+    : state.generation >= 4
+      ? SINGLES_ROLES
+      : EARLY_SINGLES_ROLES;
+  const specs = checklist.filter((spec) => state.availableRoles.has(spec.role));
   const totalWeight = specs.reduce((sum, spec) => sum + spec.weight, 0) || 1;
   const roleChecks: RoleCheck[] = specs.map((spec) => ({
     label: spec.label,
@@ -683,7 +714,7 @@ function measure(team: Species[], state: AlgorithmState, doubles: boolean) {
   };
 }
 
-/** Gen 1–3 singles has no checklist: typing and stats keep their ratio. */
+/** Without any check (Gen 1 doubles), typing and stats keep their ratio. */
 function partWeights(hasRoles: boolean): Record<Part, number> {
   if (hasRoles) return PART_WEIGHTS;
   const rest = PART_WEIGHTS.typing + PART_WEIGHTS.stats;

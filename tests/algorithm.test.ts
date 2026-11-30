@@ -76,22 +76,40 @@ describe("roles", () => {
     expect(check(report, "Intimidate")!.count).toBe(1);
   });
 
-  it("leave hazards, removal and momentum out before Gen 4", async () => {
-    const gen3: DexSource = { generation: 3 };
-    const gen4: DexSource = { generation: 4 };
-    const names = ["Skarmory", "Forretress", "Celebi"];
-    const old = await evaluateTeam(team(gen3, ...names), gen3);
-    const dppt = await evaluateTeam(team(gen4, ...names), gen4);
+  it("use Spikes, Rapid Spin, status and recovery before Gen 4", async () => {
+    const source = (generation: 1 | 3 | 4): DexSource => ({ generation });
+    const labels = async (generation: 1 | 3 | 4, ...names: string[]) =>
+      (
+        await evaluateTeam(
+          team(source(generation), ...names),
+          source(generation),
+        )
+      ).roleChecks.map((c) => `${c.label} ${c.count}/${c.target}`);
 
-    expect(old.roleChecks).toEqual([]);
-    expect(old.weights.roles).toBe(0);
-    expect(old.weights.typing + old.weights.stats).toBeCloseTo(1);
-    expect(dppt.roleChecks.map((c) => c.label)).toEqual([
-      "Stealth Rock",
-      "Hazard removal",
-      "Momentum",
-      "Other hazards",
+    // Celebi's Baton Pass is no momentum yet.
+    expect(await labels(3, "Forretress", "Breloom", "Celebi")).toEqual([
+      "Spikes 1/1",
+      "Rapid Spin 1/1",
+      "Status spreader 1/2",
+      "Recovery 1/2",
     ]);
+    // Spikes and Rapid Spin arrive in Gen 2.
+    expect(await labels(1, "Chansey", "Jynx")).toEqual([
+      "Status spreader 2/2",
+      "Recovery 1/2",
+    ]);
+    expect((await labels(4, "Forretress")).map((l) => l.split(" ")[0])).toEqual(
+      ["Stealth", "Hazard", "Momentum", "Other"],
+    );
+  });
+
+  it("let typing and stats share the score without a checklist", async () => {
+    const gen1: DexSource = { generation: 1 };
+    const report = await evaluateTeam(team(gen1, "Chansey"), gen1, true);
+
+    expect(report.roleChecks).toEqual([]);
+    expect(report.weights.roles).toBe(0);
+    expect(report.weights.typing + report.weights.stats).toBeCloseTo(1);
   });
 
   it("count past-gen Pokémon in National Dex leagues only", async () => {
