@@ -1,10 +1,5 @@
-import type { Ability, Move } from "@pkmn/data";
-import type { Type } from "@pkmn/dex";
+import type { FilterToken } from "@/util/monFilter";
 
 export interface MonFilterOption {
-  filter: ?string;
-  filterMove: Move | -1;
-  filterType1: Type | -1;
-  filterType2: Type | -1;
-  filterAbility: Ability | -1;
+  tokens: FilterToken[];
 }
