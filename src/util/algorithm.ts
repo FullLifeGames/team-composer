@@ -60,8 +60,8 @@ interface RoleSpec {
 }
 
 const SINGLES_ROLES: RoleSpec[] = [
-  { role: "rocker", label: "Stealth Rock", weight: 0.3, target: 1 },
-  { role: "hazardRemoval", label: "Hazard removal", weight: 0.3, target: 1 },
+  { role: "rocker", label: "Stealth Rock", weight: 0.3, target: 2 },
+  { role: "hazardRemoval", label: "Hazard removal", weight: 0.3, target: 2 },
   { role: "momentum", label: "Momentum", weight: 0.25, target: 2 },
   { role: "otherHazards", label: "Other hazards", weight: 0.15, target: 1 },
 ];
