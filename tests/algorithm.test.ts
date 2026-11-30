@@ -76,6 +76,24 @@ describe("roles", () => {
     expect(check(report, "Intimidate")!.count).toBe(1);
   });
 
+  it("leave hazards, removal and momentum out before Gen 4", async () => {
+    const gen3: DexSource = { generation: 3 };
+    const gen4: DexSource = { generation: 4 };
+    const names = ["Skarmory", "Forretress", "Celebi"];
+    const old = await evaluateTeam(team(gen3, ...names), gen3);
+    const dppt = await evaluateTeam(team(gen4, ...names), gen4);
+
+    expect(old.roleChecks).toEqual([]);
+    expect(old.weights.roles).toBe(0);
+    expect(old.weights.typing + old.weights.stats).toBeCloseTo(1);
+    expect(dppt.roleChecks.map((c) => c.label)).toEqual([
+      "Stealth Rock",
+      "Hazard removal",
+      "Momentum",
+      "Other hazards",
+    ]);
+  });
+
   it("count past-gen Pokémon in National Dex leagues only", async () => {
     const natDex: DexSource = { generation: 9, natDex: true };
     const plain = await evaluateTeam(team(GEN9, "Ferrothorn"), GEN9);
@@ -92,6 +110,23 @@ describe("typing", () => {
 
     expect(report.totalTypes).toBe(18);
     expect(report.typeMatchups.map((t) => t.name)).not.toContain("Stellar");
+  });
+
+  it("knows only the types and abilities of the generation", async () => {
+    const ground = async (generation: 1 | 2 | 3 | 5) => {
+      const source: DexSource = { generation };
+      const report = await evaluateTeam(team(source, "Gengar"), source);
+      return {
+        totalTypes: report.totalTypes,
+        net: report.typeMatchups.find((t) => t.name === "Ground")!.net,
+      };
+    };
+
+    expect(await ground(1)).toEqual({ totalTypes: 15, net: 1 });
+    // Levitate arrives in Gen 3, Fairy in Gen 6.
+    expect(await ground(2)).toEqual({ totalTypes: 17, net: 1 });
+    expect(await ground(3)).toEqual({ totalTypes: 17, net: -1.5 });
+    expect((await ground(5)).totalTypes).toBe(17);
   });
 
   it("only penalises weaknesses that resistances do not balance", async () => {
