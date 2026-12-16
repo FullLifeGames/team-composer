@@ -41,6 +41,24 @@ function natDexExists(data: Data): boolean {
   return data.isNonstandard === "Past" || data.isNonstandard === "Unobtainable";
 }
 
+/**
+ * Formes without moves of their own learn those of the forme they come from, as
+ * on Showdown. The Champions mod lists some with an empty entry (Greninja-Bond),
+ * which @pkmn/data would take for "learns nothing".
+ */
+function inheritLearnsets(generation: Generation) {
+  const { learnsets, species } = generation;
+  const ownLearnset = learnsets.get.bind(learnsets);
+  learnsets.get = async (name) => {
+    const learnset = await ownLearnset(name);
+    if (learnset?.learnset) return learnset;
+    const forme = species.get(name);
+    const parent = forme?.changesFrom || forme?.baseSpecies;
+    if (!forme || !parent || parent === forme.name) return learnset;
+    return learnsets.get(parent);
+  };
+}
+
 export function getGeneration(source: DexSource): Generation {
   const key = dexKey(source);
   let generation = generationCache.get(key);
@@ -50,6 +68,7 @@ export function getGeneration(source: DexSource): Generation {
       getDex(source),
       source.natDex ? natDexExists : Generations.DEFAULT_EXISTS,
     );
+    inheritLearnsets(generation);
     generationCache.set(key, generation);
   }
   return generation;

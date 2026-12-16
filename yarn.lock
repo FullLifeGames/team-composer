@@ -470,46 +470,46 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pkmn/data@npm:^0.11.0":
-  version: 0.11.0
-  resolution: "@pkmn/data@npm:0.11.0"
+"@pkmn/data@npm:^0.11.3":
+  version: 0.11.3
+  resolution: "@pkmn/data@npm:0.11.3"
   dependencies:
-    "@pkmn/dex-types": "npm:^0.11.0"
-  checksum: 10/8bdb0cee45a8b054a35d03833db16d593545379cf498699d53f788e648cc51110e8d3290a5f7f6acdd17057940b2bdb1c63c24cc5280cbdf63f75e64424499eb
+    "@pkmn/dex-types": "npm:^0.11.3"
+  checksum: 10/cafd5dfc24ed185df12f55fe5051ae90f1f7f91bde732842b5a9b966f718a0d3dc952324366ec3bad9e5a8f7de2dca25ff5a4d3084454c3b1bdfbf78873f6c62
   languageName: node
   linkType: hard
 
-"@pkmn/dex-types@npm:^0.11.0":
-  version: 0.11.0
-  resolution: "@pkmn/dex-types@npm:0.11.0"
+"@pkmn/dex-types@npm:^0.11.3":
+  version: 0.11.3
+  resolution: "@pkmn/dex-types@npm:0.11.3"
   dependencies:
     "@pkmn/types": "npm:^5.0.0"
-  checksum: 10/136eb1ffedcf17e8c49a22c28041d9112d938a8cd82dbe7d2c3e21f117cc1d900b6c67524d75755c7f94a2df248e76a8c5c886217d308f2facd88f76a0a5d86b
+  checksum: 10/35ce0114422257d94698b52a15f10b922450ee13592ae875c7e7435225dd1a2cc9d6fd5f3913ee21a1881576c135f993f941ac746082c2d91cb51a34577d97e5
   languageName: node
   linkType: hard
 
-"@pkmn/dex@npm:^0.11.0":
-  version: 0.11.0
-  resolution: "@pkmn/dex@npm:0.11.0"
+"@pkmn/dex@npm:^0.11.3":
+  version: 0.11.3
+  resolution: "@pkmn/dex@npm:0.11.3"
   dependencies:
-    "@pkmn/dex-types": "npm:^0.11.0"
-  checksum: 10/cea5f40b4ea950507b8ce8ce1cb96f8c9f6eab3dbadf03e73b903b155bbd8d3db498d1cb037c14f477a2289d8ec149ffcfcdb9482b559a40af9e29e0dfafb4b5
+    "@pkmn/dex-types": "npm:^0.11.3"
+  checksum: 10/e6bf73bd68ee9dca13302d1ea1b2a86709304c5d228c634a62cd7411e6844d639847947b0bc962537d12cb335cc470c126666c9dfe20be262da3d850e124ac7f
   languageName: node
   linkType: hard
 
-"@pkmn/img@npm:^0.3.5":
-  version: 0.3.5
-  resolution: "@pkmn/img@npm:0.3.5"
-  checksum: 10/3b60e925f2f65ea4a6a898f89d7fd9db5baf25f6f391fef0d3cf0ec239f592ca691ff7be71420bd7977b2ec0841cc68d1dcd32e0f408c63c9325b14df1334293
+"@pkmn/img@npm:^0.3.6":
+  version: 0.3.6
+  resolution: "@pkmn/img@npm:0.3.6"
+  checksum: 10/68bb77e6cd8e5740e2021c286e2d5839a15dcf059f77340b72234781d45868025934e686d6cf498e98f854ea3fedd815e213125fa03f3d5076ab5a546a140b89
   languageName: node
   linkType: hard
 
-"@pkmn/mods@npm:^0.11.0":
-  version: 0.11.0
-  resolution: "@pkmn/mods@npm:0.11.0"
+"@pkmn/mods@npm:^0.11.3":
+  version: 0.11.3
+  resolution: "@pkmn/mods@npm:0.11.3"
   dependencies:
-    "@pkmn/dex-types": "npm:^0.11.0"
-  checksum: 10/3c6fc7ca5a026d7d7fa6a2cfd78eade095e1662a227bbb4254654f5e3b97a7b77ca196da282c772b34683b1373d0a2f9c42ae76fdc6da4800b9e7043804d358f
+    "@pkmn/dex-types": "npm:^0.11.3"
+  checksum: 10/76d9a650c6f9cf31bb1402437c3d5ff7c10517897baef525a6f42459a5013d08aea7ca9b2478cb045ffd804967059ae05fc6e50dae11bed3613ae75090279e7e
   languageName: node
   linkType: hard
 
@@ -3237,10 +3237,10 @@ __metadata:
   dependencies:
     "@eslint-community/eslint-plugin-eslint-comments": "npm:^4.8.1"
     "@iconify/json": "npm:^2.2.563"
-    "@pkmn/data": "npm:^0.11.0"
-    "@pkmn/dex": "npm:^0.11.0"
-    "@pkmn/img": "npm:^0.3.5"
-    "@pkmn/mods": "npm:^0.11.0"
+    "@pkmn/data": "npm:^0.11.3"
+    "@pkmn/dex": "npm:^0.11.3"
+    "@pkmn/img": "npm:^0.3.6"
+    "@pkmn/mods": "npm:^0.11.3"
     "@pkmn/sets": "npm:^8.0.0"
     "@popperjs/core": "npm:^2.11.8"
     "@types/lodash.random": "npm:^3.2.9"
