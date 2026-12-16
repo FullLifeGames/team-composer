@@ -7,7 +7,7 @@ import {
   evaluateTeam,
   generateTeam,
 } from "@/util/algorithm";
-import { CHAMPIONS, type DexSource, getDex } from "@/util/dex";
+import { CHAMPIONS, type DexSource, getDex, getGeneration } from "@/util/dex";
 import { genModes } from "@/util/genModes";
 import { rawCSVToMonsList, stringsToSpecies } from "@/util/parsingLogic";
 
@@ -228,6 +228,44 @@ describe("gen modes", () => {
     expect(names(pool("Gen 9"))).not.toContain("Gastrodon-East");
     expect(names(pool("Gen 7"))).not.toContain("Minior-Orange");
     expect(names(pool("Champions VGC"))).not.toContain("Vivillon-Polar");
+  });
+
+  it("include the Pokémon Regulation M-D added", () => {
+    for (const mode of ["Champions", "Champions VGC"])
+      expect(pool(mode)[0].map((s) => s.name)).toEqual(
+        expect.arrayContaining(["Heatran-Mega", "Latios", "Regieleki"]),
+      );
+  });
+
+  it.each(genModes.map((mode) => mode.displayName))(
+    "leave no Pokémon of %s without moves",
+    async (displayName) => {
+      const mode = genModes.find((m) => m.displayName === displayName)!;
+      const { learnsets } = getGeneration(mode);
+      const without: string[] = [];
+      for (const { name } of pool(displayName).flat()) {
+        const moves = await learnsets.learnable(name);
+        if (!moves || Object.keys(moves).length === 0) without.push(name);
+      }
+
+      expect(without).toEqual([]);
+    },
+  );
+
+  it("give formes the moves of the forme they come from", async () => {
+    const { learnsets } = getGeneration(CHAMPIONS);
+
+    expect(await learnsets.canLearn("Greninja-Bond", "U-turn")).toBe(true);
+    expect(await learnsets.canLearn("Tatsugiri-Droopy-Mega", "Surf")).toBe(
+      true,
+    );
+    // Meowstic-F has a movepool of its own, her Mega must not get the male one.
+    expect(await learnsets.canLearn("Meowstic-M-Mega", "Misty Terrain")).toBe(
+      true,
+    );
+    expect(await learnsets.canLearn("Meowstic-F-Mega", "Misty Terrain")).toBe(
+      false,
+    );
   });
 });
 

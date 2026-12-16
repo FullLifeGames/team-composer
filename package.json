@@ -11,10 +11,10 @@
     "test": "vitest run --maxWorkers=4"
   },
   "dependencies": {
-    "@pkmn/data": "^0.11.0",
-    "@pkmn/dex": "^0.11.0",
-    "@pkmn/img": "^0.3.5",
-    "@pkmn/mods": "^0.11.0",
+    "@pkmn/data": "^0.11.3",
+    "@pkmn/dex": "^0.11.3",
+    "@pkmn/img": "^0.3.6",
+    "@pkmn/mods": "^0.11.3",
     "@pkmn/sets": "^8.0.0",
     "@popperjs/core": "^2.11.8",
     "@vueuse/core": "^15.1.0",
